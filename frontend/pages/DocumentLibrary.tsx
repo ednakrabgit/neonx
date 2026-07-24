@@ -519,9 +519,11 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [isDriveBulkImporting, setIsDriveBulkImporting] = useState<boolean>(false);
 
   // Client configuration
-  const [googleClientId, setGoogleClientId] = useState<string>(() => localStorage.getItem('gdrive_client_id') || '');
+  const [gmailAccount, setGmailAccount] = useState<string>(() => localStorage.getItem('gdrive_gmail') || '');
+  const [googleClientId, setGoogleClientId] = useState<string>(() => localStorage.getItem('gdrive_client_id') || '1784780766723-nka3t3d2m10j9p4a372gqj41dcbld5n0.apps.googleusercontent.com');
   const [googleApiKey, setGoogleApiKey] = useState<string>(() => localStorage.getItem('gdrive_api_key') || '');
   const [showConfigHelp, setShowConfigHelp] = useState<boolean>(false);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState<boolean>(false);
 
   // Load Google Identity Services SDK and Google API Client Library dynamically
   React.useEffect(() => {
@@ -548,12 +550,17 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   }, []);
 
   const handleGoogleSignIn = () => {
+    if (!gmailAccount) {
+      showToast('กรุณาระบุบัญชี Gmail ของคุณเพื่อดำเนินการต่อ', 'error');
+      return;
+    }
     if (!googleClientId) {
       showToast('กรุณาระบุ Google Client ID เพื่อดำเนินการต่อ', 'error');
       return;
     }
     
     // Save to localStorage
+    localStorage.setItem('gdrive_gmail', gmailAccount);
     localStorage.setItem('gdrive_client_id', googleClientId);
     if (googleApiKey) localStorage.setItem('gdrive_api_key', googleApiKey);
 
@@ -561,6 +568,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
       const client = (window as any).google.accounts.oauth2.initTokenClient({
         client_id: googleClientId,
         scope: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.metadata.readonly',
+        hint: gmailAccount,
         callback: (tokenResponse: any) => {
           if (tokenResponse && tokenResponse.access_token) {
             setDriveToken(tokenResponse.access_token);
@@ -569,7 +577,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
           }
         },
       });
-      client.requestAccessToken();
+      client.requestAccessToken({ hint: gmailAccount });
     } catch (e) {
       console.error(e);
       showToast('เกิดข้อผิดพลาดในการเรียกใช้ Google OAuth', 'error');
@@ -1531,38 +1539,62 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
 
                       <div className="space-y-4 text-left border-t border-gray-100 pt-6">
                         <div>
-                          <div className="flex justify-between items-center mb-1">
-                            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Google OAuth Client ID <span className="text-red-500">*</span></label>
-                            <button 
-                              type="button" 
-                              onClick={() => setShowConfigHelp(!showConfigHelp)}
-                              className="text-[11px] text-blue-600 hover:underline font-semibold"
-                            >
-                              {showConfigHelp ? 'ซ่อนคำแนะนำ' : 'วิธีสร้าง Client ID?'}
-                            </button>
-                          </div>
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">บัญชี Gmail ของคุณ (Gmail Account) <span className="text-red-500">*</span></label>
                           <input 
-                            type="text"
-                            value={googleClientId}
-                            onChange={(e) => setGoogleClientId(e.target.value)}
-                            placeholder="ตัวอย่าง: 123456-xxxx.apps.googleusercontent.com"
-                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                            type="email"
+                            value={gmailAccount}
+                            onChange={(e) => setGmailAccount(e.target.value)}
+                            placeholder="เช่น name@gmail.com"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                           />
                         </div>
 
-                        {showConfigHelp && (
-                          <div className="bg-blue-50/50 border border-blue-100 rounded-lg p-3.5 text-xs text-blue-800 space-y-2 leading-relaxed">
-                            <p className="font-bold">ขั้นตอนการรับสิทธิ์เชื่อมต่อ:</p>
-                            <ol className="list-decimal pl-4 space-y-1">
-                              <li>เปิด <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold hover:text-blue-900">Google Cloud Console</a></li>
-                              <li>สร้างโปรเจกต์ใหม่และเปิดใช้งาน **Google Drive API**</li>
-                              <li>ไปที่หน้าจอ **OAuth consent screen** และกรอกรายละเอียดแอปให้ครบถ้วน</li>
-                              <li>ไปที่หน้า **Credentials** กดสร้าง **OAuth client ID** เลือกประเภท **Web application**</li>
-                              <li>เพิ่มโดเมนของคุณ (เช่น <code className="bg-white/80 px-1 py-0.5 rounded font-mono border">http://localhost:5173</code> หรือโดเมนจริงของคุณ) ในช่อง **Authorized JavaScript origins**</li>
-                              <li>คัดลอกค่า Client ID มากรอกในช่องรับข้อมูลด้านบนนี้</li>
-                            </ol>
-                          </div>
-                        )}
+                        {/* Collapsible Advanced Settings */}
+                        <div className="pt-2 border-t border-gray-100/50">
+                          <button
+                            type="button"
+                            onClick={() => setShowAdvancedSettings(!showAdvancedSettings)}
+                            className="text-xs font-semibold text-gray-500 hover:text-gray-700 flex items-center gap-1 focus:outline-none"
+                          >
+                            <span>{showAdvancedSettings ? '▼' : '▶'} ตั้งค่า Client ID ขั้นสูง (Advanced Settings)</span>
+                          </button>
+                          
+                          {showAdvancedSettings && (
+                            <div className="mt-3 space-y-4 animate-fade-in">
+                              <div>
+                                <div className="flex justify-between items-center mb-1">
+                                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Google OAuth Client ID</label>
+                                  <button 
+                                    type="button" 
+                                    onClick={() => setShowConfigHelp(!showConfigHelp)}
+                                    className="text-[11px] text-blue-600 hover:underline font-semibold"
+                                  >
+                                    {showConfigHelp ? 'ซ่อนคำแนะนำ' : 'วิธีสร้าง Client ID?'}
+                                  </button>
+                                </div>
+                                <input 
+                                  type="text"
+                                  value={googleClientId}
+                                  onChange={(e) => setGoogleClientId(e.target.value)}
+                                  placeholder="ตัวอย่าง: 123456-xxxx.apps.googleusercontent.com"
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                />
+                              </div>
+
+                              {showConfigHelp && (
+                                <div className="bg-blue-50/50 border border-blue-100 rounded-lg p-3.5 text-xs text-blue-800 space-y-2 leading-relaxed">
+                                  <p className="font-bold">ขั้นตอนการรับสิทธิ์เชื่อมต่อ:</p>
+                                  <ol className="list-decimal pl-4 space-y-1">
+                                    <li>เปิด <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold hover:text-blue-900">Google Cloud Console</a></li>
+                                    <li>สร้างหรือเปิดโปรเจกต์และตั้งค่าหน้าจอ **OAuth consent screen**</li>
+                                    <li>ไปที่หน้า **Credentials** กดสร้าง **OAuth client ID** เลือกประเภท **Web application**</li>
+                                    <li>เพิ่มโดเมนหลักและโดเมนทดสอบของคุณ (เช่น <code className="bg-white/80 px-1 py-0.5 rounded font-mono border">http://localhost:5173</code> หรือ <code className="bg-white/80 px-1 py-0.5 rounded font-mono border">https://neon.xn--z3cbl2brb.com</code>) ในช่อง **Authorized JavaScript origins**</li>
+                                  </ol>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       <button 
