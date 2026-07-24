@@ -645,30 +645,33 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   // SharePoint URL Parser Helper
   const parseSharePointUrl = (urlStr: string) => {
     try {
-      const decodedUrl = decodeURIComponent(urlStr);
-      const url = new URL(decodedUrl);
+      // IMPORTANT: Do NOT pre-decode the URL. Use the raw URL so that
+      // URLSearchParams.get() can correctly decode the 'id' parameter value
+      // (which contains %2F encoded slashes that would break parsing if decoded first)
+      const url = new URL(urlStr);
       const host = url.hostname; // e.g. viriyahinsurance.sharepoint.com
       
+      // URLSearchParams.get() auto-decodes percent-encoded characters in values
       const params = new URLSearchParams(url.search);
-      const idParam = params.get('id') || '';
+      const idParam = params.get('id') || ''; // e.g. /sites/ViriyahIPTC_OIC/ViriyahIPTC/Shared Documents/2026/KnowledgeBase
       let folderPath = '';
       
       if (idParam) {
-        folderPath = idParam;
+        folderPath = idParam; // Already decoded by URLSearchParams.get()
       } else {
-        folderPath = url.pathname;
+        folderPath = decodeURIComponent(url.pathname);
       }
       
       // Calculate sitePath: everything in folderPath up to "Shared Documents"
-      const sitePathParts = folderPath.split(/Shared Documents|Shared%20Documents/i);
-      let sitePath = sitePathParts[0];
-      // Clean trailing and leading slashes
-      sitePath = sitePath.replace(/\/+$/g, ''); // e.g. /sites/ViriyahIPTC_OIC/ViriyahIPTC
+      const sitePathParts = folderPath.split(/\/Shared Documents\//i);
+      let sitePath = sitePathParts[0]; // e.g. /sites/ViriyahIPTC_OIC/ViriyahIPTC
+      sitePath = sitePath.replace(/\/+$/g, ''); // clean trailing slashes
       
-      // Calculate relativePath: everything after "Shared Documents"
+      // Calculate relativePath: everything after "/Shared Documents/"
       let relativePath = sitePathParts.length > 1 ? sitePathParts[1] : '';
       relativePath = relativePath.replace(/^\/+|\/+$/g, '');
       
+      console.log('[SP Parser] host:', host, '| sitePath:', sitePath, '| relativePath:', relativePath);
       return { host, sitePath, relativePath };
     } catch (e) {
       console.error('Failed to parse SharePoint URL:', e);
@@ -695,27 +698,37 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     setSelectedSpFiles([]);
     try {
       const { host, sitePath, relativePath } = parseSharePointUrl(spFolderUrl);
+
+      if (!sitePath) {
+        throw new Error('ไม่สามารถถอดรหัส URL SharePoint ได้ กรุณาตรวจสอบว่าลิงก์ถูกต้อง');
+      }
       
       // Step 1: Fetch Site ID from host and sitePath
       const siteUrl = `https://graph.microsoft.com/v1.0/sites/${host}:${sitePath}`;
+      console.log('[SP] Resolving site:', siteUrl);
       const res = await fetch(siteUrl, {
         headers: { 'Authorization': `Bearer ${spToken}` }
       });
       
       if (!res.ok) {
-        throw new Error(`Failed to fetch SharePoint site ID. Status: ${res.status}`);
+        const errBody = await res.text().catch(() => '');
+        console.error('[SP] Site resolve error:', res.status, errBody);
+        throw new Error(`ไม่สามารถดึง Site ID ได้ (HTTP ${res.status}) — กรุณาตรวจสอบว่า Token มีสิทธิ์ Sites.Read.All`);
       }
       
       const siteData = await res.json();
       const siteId = siteData.id;
+      console.log('[SP] Site resolved:', siteData.displayName, '| ID:', siteId);
       setSpSiteId(siteId);
 
-      // Step 2: Fetch files in the folder path
+      // Step 2: Fetch files in the folder path (this will throw on failure)
       await fetchSharePointFiles(spToken, siteId, relativePath, false);
+      // Only set connected after files are confirmed loaded
       setSpConnected(true);
       showToast('เชื่อมต่อ SharePoint สำเร็จ', 'success');
     } catch (e: any) {
-      console.error(e);
+      console.error('[SP] fetchSharePointSite error:', e);
+      setSpConnected(false);
       showToast(e.message || 'ไม่สามารถดึงข้อมูลจาก SharePoint ได้ กรุณาตรวจสอบ Token และ URL', 'error');
     } finally {
       setIsLoadingSp(false);
@@ -727,31 +740,36 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     try {
       let url = '';
       if (isItemId) {
-        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/items/${pathOrId}/children`;
+        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/items/${pathOrId}/children?$select=id,name,size,file,folder,@microsoft.graph.downloadUrl`;
       } else if (!pathOrId) {
-        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/root/children`;
+        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/root/children?$select=id,name,size,file,folder,@microsoft.graph.downloadUrl`;
       } else {
-        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/root:/${pathOrId}:/children`;
+        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/root:/${encodeURIComponent(pathOrId).replace(/%2F/gi, '/')}:/children?$select=id,name,size,file,folder,@microsoft.graph.downloadUrl`;
       }
 
+      console.log('[SP] Fetching files from:', url);
       const res = await fetch(url, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 
       if (!res.ok) {
-        throw new Error('Failed to fetch SharePoint files');
+        const errBody = await res.text().catch(() => '');
+        console.error('[SP] API error:', res.status, errBody);
+        throw new Error(`ไม่สามารถโหลดไฟล์ได้ (HTTP ${res.status})`);
       }
 
       const data = await res.json();
+      console.log('[SP] Files received:', data.value?.length ?? 0, 'items');
       setSpFiles(data.value || []);
       if (isItemId) {
         setSpCurrentFolderId(pathOrId);
       } else {
         setSpCurrentFolderId('root');
       }
-    } catch (e) {
-      console.error(e);
-      showToast('ไม่สามารถโหลดไฟล์จากโฟลเดอร์นี้ได้', 'error');
+    } catch (e: any) {
+      console.error('[SP] fetchSharePointFiles error:', e);
+      showToast(e.message || 'ไม่สามารถโหลดไฟล์จากโฟลเดอร์นี้ได้', 'error');
+      throw e; // re-throw so parent can handle
     } finally {
       setIsLoadingSp(false);
     }
