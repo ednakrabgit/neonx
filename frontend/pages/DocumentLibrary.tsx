@@ -2467,7 +2467,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                           <p className="font-bold">💡 วิธีดึงคุกกี้ FedAuth และ rtFa จากเว็บเบราว์เซอร์:</p>
                           <ol className="list-decimal pl-4 space-y-1">
                             <li>ล็อกอินเข้าสู่ระบบ SharePoint ในอีกแท็บเบราว์เซอร์หนึ่งให้เรียบร้อย</li>
-                            <li>เปิด <strong className="font-semibold">Developer Tools</strong> (กดปุ่ม <kbd className="bg-white px-1.5 py-0.5 rounded border">F12</kbd> หรือคลิกขวา -> ตรวจสอบหน้าเว็บ / Inspect)</li>
+                            <li>เปิด <strong className="font-semibold">Developer Tools</strong> (กดปุ่ม <kbd className="bg-white px-1.5 py-0.5 rounded border">F12</kbd> หรือคลิกขวา &rarr; ตรวจสอบหน้าเว็บ / Inspect)</li>
                             <li>ไปที่แท็บ <strong className="font-semibold">Application</strong> (สำหรับ Chrome/Edge) หรือ <strong className="font-semibold">Storage</strong> (สำหรับ Firefox)</li>
                             <li>เลือกหัวข้อ <strong className="font-semibold">Cookies</strong> และคลิกที่ชื่อโดเมน <code className="bg-white/50 px-1 py-0.5 rounded">viriyahinsurance.sharepoint.com</code></li>
                             <li>ค้นหาตัวแปร <code className="bg-white/50 px-1 py-0.5 rounded font-semibold">FedAuth</code> และ <code className="bg-white/50 px-1 py-0.5 rounded font-semibold">rtFa</code> และดับเบิ้ลคลิกเพื่อคัดลอกค่ามาใส่ด้านบน</li>
