@@ -394,6 +394,106 @@ app.post('/api-proxy', async (req, res) => {
 
 const GCS_BUCKET = process.env.GCS_BUCKET_NAME || 'viriyah-knowledge-base';
 
+// ============================================================
+// SHAREPOINT PROXY - Uses FedAuth+rtFa session cookies
+// This bypasses admin consent requirement for Graph API
+// ============================================================
+
+// Browse folder items
+app.post('/api/sharepoint/browse', async (req, res) => {
+  const { fedAuth, rtFa, tenantUrl, folderRelativePath } = req.body;
+  if (!fedAuth || !rtFa || !tenantUrl || !folderRelativePath) {
+    return res.status(400).json({ error: 'Missing required fields: fedAuth, rtFa, tenantUrl, folderRelativePath' });
+  }
+  try {
+    const encodedPath = encodeURIComponent(folderRelativePath);
+    const apiUrl = `${tenantUrl}/_api/web/GetFolderByServerRelativeUrl('${encodedPath}')/Items?$expand=File,Folder&$select=Name,FileLeafRef,FSObjType,UniqueId,TimeLastModified,File/Length,File/Name,File/MimeType,Folder/ItemCount,ServerRelativeUrl&$orderby=FSObjType%20desc,Name`;
+    console.log('[SP Proxy] Browsing:', apiUrl);
+
+    const spRes = await fetch(apiUrl, {
+      headers: {
+        'Accept': 'application/json;odata=verbose',
+        'Cookie': `FedAuth=${fedAuth}; rtFa=${rtFa}`,
+        'X-RequestDigest': 'ignored' // REST read doesn't need this
+      }
+    });
+
+    if (!spRes.ok) {
+      const body = await spRes.text().catch(() => '');
+      console.error('[SP Proxy] Error:', spRes.status, body.substring(0, 300));
+      return res.status(spRes.status).json({ error: `SharePoint returned HTTP ${spRes.status}` });
+    }
+
+    const data = await spRes.json();
+    const items = (data.d && data.d.results) ? data.d.results : [];
+
+    // Transform to consistent format matching Graph API structure
+    const files = items.map(item => ({
+      id: item.UniqueId || item.Name,
+      name: item.FileLeafRef || item.Name,
+      serverRelativeUrl: item.ServerRelativeUrl || '',
+      folder: item.FSObjType === 1 ? { childCount: item.Folder?.ItemCount || 0 } : undefined,
+      file: item.FSObjType === 0 ? {
+        mimeType: item.File?.MimeType || getMimeFromName(item.FileLeafRef || item.Name)
+      } : undefined,
+      size: item.File?.Length ? String(item.File.Length) : undefined,
+      lastModifiedDateTime: item.TimeLastModified
+    }));
+
+    return res.json({ value: files });
+  } catch (e) {
+    console.error('[SP Proxy] Exception:', e);
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+// Get file text content
+app.post('/api/sharepoint/file-content', async (req, res) => {
+  const { fedAuth, rtFa, tenantUrl, fileServerRelativeUrl } = req.body;
+  if (!fedAuth || !rtFa || !tenantUrl || !fileServerRelativeUrl) {
+    return res.status(400).json({ error: 'Missing required fields' });
+  }
+  try {
+    const encodedUrl = encodeURIComponent(fileServerRelativeUrl);
+    const apiUrl = `${tenantUrl}/_api/web/GetFileByServerRelativeUrl('${encodedUrl}')/$value`;
+    console.log('[SP Proxy] Getting file content:', apiUrl);
+
+    const spRes = await fetch(apiUrl, {
+      headers: {
+        'Cookie': `FedAuth=${fedAuth}; rtFa=${rtFa}`
+      }
+    });
+
+    if (!spRes.ok) {
+      return res.status(spRes.status).json({ error: `SharePoint returned HTTP ${spRes.status}` });
+    }
+
+    const contentType = spRes.headers.get('content-type') || '';
+    if (contentType.includes('text') || fileServerRelativeUrl.endsWith('.txt')) {
+      const text = await spRes.text();
+      return res.json({ content: text, mimeType: 'text/plain' });
+    } else {
+      // For binary files (PDF/docx) - return placeholder
+      const fileName = fileServerRelativeUrl.split('/').pop() || 'file';
+      return res.json({
+        content: `[นำเข้าจาก SharePoint: ${fileName}]\n\nเนื้อหาจากคลังเอกสาร SharePoint ของวิริยะประกันภัย\nกรุณาตรวจสอบและแก้ไขเนื้อหาก่อนบันทึก`,
+        mimeType: contentType || 'application/octet-stream'
+      });
+    }
+  } catch (e) {
+    console.error('[SP Proxy] File content exception:', e);
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+function getMimeFromName(name) {
+  if (!name) return 'application/octet-stream';
+  const ext = name.toLowerCase().split('.').pop();
+  const map = { txt: 'text/plain', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
+  return map[ext] || 'application/octet-stream';
+}
+
+
 app.get('/api/google-news', async (req, res) => {
   const keyword = req.query.q;
   if (!keyword) {

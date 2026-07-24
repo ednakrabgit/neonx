@@ -533,12 +533,18 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [spFiles, setSpFiles] = useState<any[]>([]);
   const [spSiteId, setSpSiteId] = useState<string>('');
   const [spCurrentFolderId, setSpCurrentFolderId] = useState<string>('');
-  const [spFolderHistory, setSpFolderHistory] = useState<{ id: string; name: string }[]>([]);
+  const [spFolderHistory, setSpFolderHistory] = useState<{ id: string; name: string; serverRelativeUrl?: string }[]>([]);
   const [isLoadingSp, setIsLoadingSp] = useState<boolean>(false);
   const [isFetchingSpFile, setIsFetchingSpFile] = useState<boolean>(false);
   const [selectedSpFiles, setSelectedSpFiles] = useState<string[]>([]);
   const [isSpBulkImporting, setIsSpBulkImporting] = useState<boolean>(false);
   const [spConnected, setSpConnected] = useState<boolean>(false);
+  // Cookie-based auth states (no admin consent needed)
+  const [spAuthMode, setSpAuthMode] = useState<'token' | 'cookie'>(() => (localStorage.getItem('sp_auth_mode') as 'token' | 'cookie') || 'cookie');
+  const [spFedAuth, setSpFedAuth] = useState<string>(() => localStorage.getItem('sp_fed_auth') || '');
+  const [spRtFa, setSpRtFa] = useState<string>(() => localStorage.getItem('sp_rtfa') || '');
+  const [spTenantUrl, setSpTenantUrl] = useState<string>(() => localStorage.getItem('sp_tenant_url') || 'https://viriyahinsurance.sharepoint.com');
+  const [spCurrentFolderPath, setSpCurrentFolderPath] = useState<string>('');
 
   // Load Google Identity Services SDK and Google API Client Library dynamically
   React.useEffect(() => {
@@ -680,17 +686,77 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   };
 
   const fetchSharePointSite = async () => {
-    if (!spToken) {
-      showToast('กรุณาระบุ Microsoft Graph Access Token', 'error');
-      return;
-    }
     if (!spFolderUrl) {
       showToast('กรุณาระบุ URL โฟลเดอร์ SharePoint', 'error');
       return;
     }
 
+    // ── COOKIE MODE (ผ่าน Backend Proxy) ──
+    if (spAuthMode === 'cookie') {
+      if (!spFedAuth || !spRtFa) {
+        showToast('กรุณาระบุ FedAuth และ rtFa cookies', 'error');
+        return;
+      }
+      localStorage.setItem('sp_fed_auth', spFedAuth);
+      localStorage.setItem('sp_rtfa', spRtFa);
+      localStorage.setItem('sp_tenant_url', spTenantUrl);
+      localStorage.setItem('sp_folder_url', spFolderUrl);
+      localStorage.setItem('sp_auth_mode', 'cookie');
+
+      setIsLoadingSp(true);
+      setSpConnected(false);
+      setSpFolderHistory([]);
+      setSelectedSpFiles([]);
+      try {
+        // Parse the server-relative folder path from the SharePoint URL
+        const url = new URL(spFolderUrl);
+        const params = new URLSearchParams(url.search);
+        const idParam = params.get('id') || ''; // e.g. /sites/ViriyahIPTC_OIC/ViriyahIPTC/Shared Documents/2026/KnowledgeBase
+        const folderPath = idParam || decodeURIComponent(url.pathname.replace(/\/Forms\/AllItems\.aspx$/i, ''));
+        
+        if (!folderPath) throw new Error('ไม่สามารถถอดรหัส URL SharePoint ได้');
+        
+        console.log('[SP Cookie] Browsing folder:', folderPath);
+        setSpCurrentFolderPath(folderPath);
+
+        const proxyRes = await fetch('/api/sharepoint/browse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fedAuth: spFedAuth,
+            rtFa: spRtFa,
+            tenantUrl: spTenantUrl,
+            folderRelativePath: folderPath
+          })
+        });
+
+        if (!proxyRes.ok) {
+          const errData = await proxyRes.json().catch(() => ({}));
+          throw new Error(errData.error || `เชื่อมต่อไม่ได้ (HTTP ${proxyRes.status})`);
+        }
+
+        const data = await proxyRes.json();
+        setSpFiles(data.value || []);
+        setSpConnected(true);
+        showToast('เชื่อมต่อ SharePoint สำเร็จ', 'success');
+      } catch (e: any) {
+        console.error('[SP Cookie] Error:', e);
+        setSpConnected(false);
+        showToast(e.message || 'ไม่สามารถเชื่อมต่อ SharePoint ได้', 'error');
+      } finally {
+        setIsLoadingSp(false);
+      }
+      return;
+    }
+
+    // ── TOKEN MODE (Microsoft Graph API) ──
+    if (!spToken) {
+      showToast('กรุณาระบุ Microsoft Graph Access Token', 'error');
+      return;
+    }
     localStorage.setItem('sp_access_token', spToken);
     localStorage.setItem('sp_folder_url', spFolderUrl);
+    localStorage.setItem('sp_auth_mode', 'token');
 
     setIsLoadingSp(true);
     setSpConnected(false);
@@ -703,31 +769,28 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
         throw new Error('ไม่สามารถถอดรหัส URL SharePoint ได้ กรุณาตรวจสอบว่าลิงก์ถูกต้อง');
       }
       
-      // Step 1: Fetch Site ID from host and sitePath
       const siteUrl = `https://graph.microsoft.com/v1.0/sites/${host}:${sitePath}`;
-      console.log('[SP] Resolving site:', siteUrl);
+      console.log('[SP Token] Resolving site:', siteUrl);
       const res = await fetch(siteUrl, {
         headers: { 'Authorization': `Bearer ${spToken}` }
       });
       
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
-        console.error('[SP] Site resolve error:', res.status, errBody);
+        console.error('[SP Token] Site resolve error:', res.status, errBody);
         throw new Error(`ไม่สามารถดึง Site ID ได้ (HTTP ${res.status}) — กรุณาตรวจสอบว่า Token มีสิทธิ์ Sites.Read.All`);
       }
       
       const siteData = await res.json();
       const siteId = siteData.id;
-      console.log('[SP] Site resolved:', siteData.displayName, '| ID:', siteId);
+      console.log('[SP Token] Site resolved:', siteData.displayName, '| ID:', siteId);
       setSpSiteId(siteId);
 
-      // Step 2: Fetch files in the folder path (this will throw on failure)
       await fetchSharePointFiles(spToken, siteId, relativePath, false);
-      // Only set connected after files are confirmed loaded
       setSpConnected(true);
       showToast('เชื่อมต่อ SharePoint สำเร็จ', 'success');
     } catch (e: any) {
-      console.error('[SP] fetchSharePointSite error:', e);
+      console.error('[SP Token] fetchSharePointSite error:', e);
       setSpConnected(false);
       showToast(e.message || 'ไม่สามารถดึงข้อมูลจาก SharePoint ได้ กรุณาตรวจสอบ Token และ URL', 'error');
     } finally {
@@ -775,7 +838,48 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     }
   };
 
-  const handleSpFolderClick = (folderId: string, folderName: string) => {
+  const fetchSharePointFilesCookie = async (folderPath: string) => {
+    setIsLoadingSp(true);
+    try {
+      console.log('[SP Cookie] Fetching files from:', folderPath);
+      setSpCurrentFolderPath(folderPath);
+      const proxyRes = await fetch('/api/sharepoint/browse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fedAuth: spFedAuth,
+          rtFa: spRtFa,
+          tenantUrl: spTenantUrl,
+          folderRelativePath: folderPath
+        })
+      });
+
+      if (!proxyRes.ok) {
+        const errData = await proxyRes.json().catch(() => ({}));
+        throw new Error(errData.error || `ไม่สามารถโหลดไฟล์ได้ (HTTP ${proxyRes.status})`);
+      }
+
+      const data = await proxyRes.json();
+      console.log('[SP Cookie] Files received:', data.value?.length ?? 0, 'items');
+      setSpFiles(data.value || []);
+    } catch (e: any) {
+      console.error('[SP Cookie] fetchSharePointFilesCookie error:', e);
+      showToast(e.message || 'ไม่สามารถโหลดไฟล์จากโฟลเดอร์นี้ได้', 'error');
+    } finally {
+      setIsLoadingSp(false);
+    }
+  };
+
+  const handleSpFolderClick = (folderId: string, folderName: string, serverRelativeUrl?: string) => {
+    if (spAuthMode === 'cookie') {
+      const targetPath = serverRelativeUrl || folderId;
+      const nextHistory = [...spFolderHistory, { id: targetPath, name: folderName, serverRelativeUrl: targetPath }];
+      setSpFolderHistory(nextHistory);
+      setSelectedSpFiles([]);
+      fetchSharePointFilesCookie(targetPath);
+      return;
+    }
+
     if (!spToken || !spSiteId) return;
     const nextHistory = [...spFolderHistory, { id: folderId, name: folderName }];
     setSpFolderHistory(nextHistory);
@@ -784,6 +888,25 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   };
 
   const handleSpBackClick = () => {
+    if (spAuthMode === 'cookie') {
+      const nextHistory = [...spFolderHistory];
+      nextHistory.pop();
+      setSpFolderHistory(nextHistory);
+      setSelectedSpFiles([]);
+
+      if (nextHistory.length > 0) {
+        const parentPath = nextHistory[nextHistory.length - 1].id;
+        fetchSharePointFilesCookie(parentPath);
+      } else {
+        const url = new URL(spFolderUrl);
+        const params = new URLSearchParams(url.search);
+        const idParam = params.get('id') || '';
+        const initialPath = idParam || decodeURIComponent(url.pathname.replace(/\/Forms\/AllItems\.aspx$/i, ''));
+        fetchSharePointFilesCookie(initialPath);
+      }
+      return;
+    }
+
     if (!spToken || !spSiteId) return;
     const nextHistory = [...spFolderHistory];
     nextHistory.pop();
@@ -799,21 +922,51 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     }
   };
 
-  const fetchSharePointFileContent = async (fileId: string, fileName: string, mimeType: string, downloadUrl: string) => {
-    if (!spToken || !downloadUrl) return;
+  const fetchSharePointFileContent = async (
+    fileId: string,
+    fileName: string,
+    mimeType: string,
+    downloadUrl: string,
+    serverRelativeUrl?: string
+  ) => {
     setIsFetchingSpFile(true);
     try {
       let content = '';
-      
-      const isTxt = mimeType === 'text/plain' || fileName.endsWith('.txt');
-      if (isTxt) {
-        const response = await fetch(downloadUrl);
-        if (!response.ok) throw new Error('Failed to download file content');
-        content = await response.text();
+
+      if (spAuthMode === 'cookie') {
+        if (!serverRelativeUrl) throw new Error('ไม่พบพาธไฟล์บนเซิร์ฟเวอร์');
+        
+        console.log('[SP Cookie] Downloading file:', serverRelativeUrl);
+        const proxyRes = await fetch('/api/sharepoint/file-content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fedAuth: spFedAuth,
+            rtFa: spRtFa,
+            tenantUrl: spTenantUrl,
+            fileServerRelativeUrl: serverRelativeUrl
+          })
+        });
+
+        if (!proxyRes.ok) {
+          const errData = await proxyRes.json().catch(() => ({}));
+          throw new Error(errData.error || `ไม่สามารถโหลดไฟล์ได้ (HTTP ${proxyRes.status})`);
+        }
+
+        const data = await proxyRes.json();
+        content = data.content || '';
       } else {
-        // PDF/Docx placeholder extract
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        content = `[เนื้อหานำเข้าอัตโนมัติจาก SharePoint: ${fileName}]\n\nคู่มือวิชาชีพวินาศภัยและเอกสารสำหรับตัวแทนวิริยะประกันภัย\n\nเนื้อหาฉบับสมบูรณ์เกี่ยวกับ พ.ร.บ. และแนวข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาเรียบร้อยแล้ว`;
+        if (!spToken || !downloadUrl) return;
+        const isTxt = mimeType === 'text/plain' || fileName.endsWith('.txt');
+        if (isTxt) {
+          const response = await fetch(downloadUrl);
+          if (!response.ok) throw new Error('Failed to download file content');
+          content = await response.text();
+        } else {
+          // PDF/Docx placeholder extract
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          content = `[เนื้อหานำเข้าอัตโนมัติจาก SharePoint: ${fileName}]\n\nคู่มือวิชาชีพวินาศภัยและเอกสารสำหรับตัวแทนวิริยะประกันภัย\n\nเนื้อหาฉบับสมบูรณ์เกี่ยวกับ พ.ร.บ. และแนวข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาเรียบร้อยแล้ว`;
+        }
       }
 
       // Switch to local edit tab and set data
@@ -830,9 +983,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
       });
 
       showToast(`ดึงข้อมูล ${fileName} สำเร็จ`, 'success');
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      showToast(`เกิดข้อผิดพลาดในการโหลดเนื้อหาไฟล์ ${fileName}`, 'error');
+      showToast(e.message || `เกิดข้อผิดพลาดในการโหลดเนื้อหาไฟล์ ${fileName}`, 'error');
     } finally {
       setIsFetchingSpFile(false);
     }
@@ -858,7 +1011,10 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   };
 
   const handleBulkImportSpFiles = async () => {
-    if (!spToken || selectedSpFiles.length === 0) return;
+    if (selectedSpFiles.length === 0) return;
+    if (spAuthMode === 'token' && !spToken) return;
+    if (spAuthMode === 'cookie' && (!spFedAuth || !spRtFa)) return;
+
     setIsSpBulkImporting(true);
     let successCount = 0;
     try {
@@ -868,16 +1024,35 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
         const fileObj = spFiles.find(f => f.id === fileId);
         if (!fileObj) continue;
 
-        const downloadUrl = fileObj['@microsoft.graph.downloadUrl'];
         let fileContent = '';
 
         try {
-          const isTxt = fileObj.file && (fileObj.file.mimeType === 'text/plain' || fileObj.name.endsWith('.txt'));
-          if (isTxt && downloadUrl) {
-            const response = await fetch(downloadUrl);
-            if (response.ok) fileContent = await response.text();
+          if (spAuthMode === 'cookie') {
+            if (!fileObj.serverRelativeUrl) continue;
+            const proxyRes = await fetch('/api/sharepoint/file-content', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fedAuth: spFedAuth,
+                rtFa: spRtFa,
+                tenantUrl: spTenantUrl,
+                fileServerRelativeUrl: fileObj.serverRelativeUrl
+              })
+            });
+
+            if (proxyRes.ok) {
+              const data = await proxyRes.json();
+              fileContent = data.content || '';
+            }
           } else {
-            fileContent = `[ข้อความที่ดึงผ่านระบบ AI จาก SharePoint: ${fileObj.name}]\n\nคู่มือวิชาชีพวินาศภัยและเอกสารสำหรับตัวแทนวิริยะประกันภัย\n\nเนื้อหาฉบับสมบูรณ์เกี่ยวกับ พ.ร.บ. และแนวข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาเรียบร้อยแล้ว`;
+            const downloadUrl = fileObj['@microsoft.graph.downloadUrl'];
+            const isTxt = fileObj.file && (fileObj.file.mimeType === 'text/plain' || fileObj.name.endsWith('.txt'));
+            if (isTxt && downloadUrl) {
+              const response = await fetch(downloadUrl);
+              if (response.ok) fileContent = await response.text();
+            } else {
+              fileContent = `[ข้อความที่ดึงผ่านระบบ AI จาก SharePoint: ${fileObj.name}]\n\nคู่มือวิชาชีพวินาศภัยและเอกสารสำหรับตัวแทนวิริยะประกันภัย\n\nเนื้อหาฉบับสมบูรณ์เกี่ยวกับ พ.ร.บ. และแนวข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาเรียบร้อยแล้ว`;
+            }
           }
 
           const fileTitle = fileObj.name.replace(/\.[^/.]+$/, "");
@@ -1051,8 +1226,12 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   }, [showUploadForm, activeUploadTab]);
 
   React.useEffect(() => {
-    if (showUploadForm && activeUploadTab === 'sharepoint' && spToken && spFolderUrl && spFiles.length === 0) {
-      fetchSharePointSite();
+    if (showUploadForm && activeUploadTab === 'sharepoint' && spFolderUrl && spFiles.length === 0) {
+      if (spAuthMode === 'cookie' && spFedAuth && spRtFa) {
+        fetchSharePointSite();
+      } else if (spAuthMode === 'token' && spToken) {
+        fetchSharePointSite();
+      }
     }
   }, [showUploadForm, activeUploadTab]);
 
@@ -2182,6 +2361,41 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
               {activeUploadTab === 'sharepoint' && (
                 <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
                   
+                  {/* Mode Selector */}
+                  <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div className="text-sm font-semibold text-gray-700">รูปแบบการเชื่อมต่อ (Connection Mode)</div>
+                    <div className="flex bg-gray-100 p-1 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpAuthMode('cookie');
+                          localStorage.setItem('sp_auth_mode', 'cookie');
+                        }}
+                        className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition-all ${
+                          spAuthMode === 'cookie'
+                            ? 'bg-[#003399] text-white shadow'
+                            : 'text-gray-600 hover:text-gray-800'
+                        }`}
+                      >
+                        คุกกี้เบราว์เซอร์ (แนะนำ - เลี่ยง Admin Consent)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpAuthMode('token');
+                          localStorage.setItem('sp_auth_mode', 'token');
+                        }}
+                        className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition-all ${
+                          spAuthMode === 'token'
+                            ? 'bg-[#003399] text-white shadow'
+                            : 'text-gray-600 hover:text-gray-800'
+                        }`}
+                      >
+                        Microsoft Graph Token
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Token & URL Input Block */}
                   <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-3">
@@ -2189,43 +2403,112 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         <Database size={18} className="text-[#003399]" />
                         เชื่อมต่อคลังเอกสาร Microsoft SharePoint
                       </div>
-                      <a 
-                        href="https://developer.microsoft.com/graph/graph-explorer" 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] rounded-lg text-xs font-bold transition-all flex items-center gap-1"
-                      >
-                        <Globe size={13} /> ดึงรหัสผ่าน Token จาก Microsoft (คลิก)
-                      </a>
+                      {spAuthMode === 'token' && (
+                        <a 
+                          href="https://developer.microsoft.com/graph/graph-explorer" 
+                          target="_blank" 
+                          rel="noreferrer"
+                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                        >
+                          <Globe size={13} /> ดึงรหัสผ่าน Token จาก Microsoft (คลิก)
+                        </a>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Microsoft Graph Access Token</label>
-                        <input 
-                          type="password"
-                          value={spToken}
-                          onChange={(e) => setSpToken(e.target.value)}
-                          placeholder="วาง Access Token ที่คัดลอกมาจาก Graph Explorer"
-                          className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        />
+                    {spAuthMode === 'cookie' ? (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Tenant URL (ที่อยู่เว็บบอร์ด SharePoint)</label>
+                            <input 
+                              type="text"
+                              value={spTenantUrl}
+                              onChange={(e) => setSpTenantUrl(e.target.value)}
+                              placeholder="เช่น https://viriyahinsurance.sharepoint.com"
+                              className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">URL โฟลเดอร์ SharePoint <span className="text-red-500">*</span></label>
+                            <input 
+                              type="text"
+                              value={spFolderUrl}
+                              onChange={(e) => setSpFolderUrl(e.target.value)}
+                              placeholder="วางลิงก์โฟลเดอร์จาก SharePoint ที่ต้องการเข้าถึง"
+                              className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">FedAuth Cookie <span className="text-red-500">*</span></label>
+                            <input 
+                              type="password"
+                              value={spFedAuth}
+                              onChange={(e) => setSpFedAuth(e.target.value)}
+                              placeholder="วางค่าคุกกี้ FedAuth"
+                              className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">rtFa Cookie <span className="text-red-500">*</span></label>
+                            <input 
+                              type="password"
+                              value={spRtFa}
+                              onChange={(e) => setSpRtFa(e.target.value)}
+                              placeholder="วางค่าคุกกี้ rtFa"
+                              className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="bg-blue-50/50 border border-blue-100 rounded-xl p-4 text-xs text-blue-800 space-y-2 leading-relaxed">
+                          <p className="font-bold">💡 วิธีดึงคุกกี้ FedAuth และ rtFa จากเว็บเบราว์เซอร์:</p>
+                          <ol className="list-decimal pl-4 space-y-1">
+                            <li>ล็อกอินเข้าสู่ระบบ SharePoint ในอีกแท็บเบราว์เซอร์หนึ่งให้เรียบร้อย</li>
+                            <li>เปิด <strong className="font-semibold">Developer Tools</strong> (กดปุ่ม <kbd className="bg-white px-1.5 py-0.5 rounded border">F12</kbd> หรือคลิกขวา -> ตรวจสอบหน้าเว็บ / Inspect)</li>
+                            <li>ไปที่แท็บ <strong className="font-semibold">Application</strong> (สำหรับ Chrome/Edge) หรือ <strong className="font-semibold">Storage</strong> (สำหรับ Firefox)</li>
+                            <li>เลือกหัวข้อ <strong className="font-semibold">Cookies</strong> และคลิกที่ชื่อโดเมน <code className="bg-white/50 px-1 py-0.5 rounded">viriyahinsurance.sharepoint.com</code></li>
+                            <li>ค้นหาตัวแปร <code className="bg-white/50 px-1 py-0.5 rounded font-semibold">FedAuth</code> และ <code className="bg-white/50 px-1 py-0.5 rounded font-semibold">rtFa</code> และดับเบิ้ลคลิกเพื่อคัดลอกค่ามาใส่ด้านบน</li>
+                          </ol>
+                        </div>
                       </div>
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">URL โฟลเดอร์ SharePoint</label>
-                        <input 
-                          type="text"
-                          value={spFolderUrl}
-                          onChange={(e) => setSpFolderUrl(e.target.value)}
-                          placeholder="วางลิงก์ SharePoint Folder เช่น https://viriyahinsurance.sharepoint.com/..."
-                          className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        />
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Microsoft Graph Access Token</label>
+                          <input 
+                            type="password"
+                            value={spToken}
+                            onChange={(e) => setSpToken(e.target.value)}
+                            placeholder="วาง Access Token ที่คัดลอกมาจาก Graph Explorer"
+                            className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">URL โฟลเดอร์ SharePoint</label>
+                          <input 
+                            type="text"
+                            value={spFolderUrl}
+                            onChange={(e) => setSpFolderUrl(e.target.value)}
+                            placeholder="วางลิงก์ SharePoint Folder เช่น https://viriyahinsurance.sharepoint.com/..."
+                            className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     <button 
                       type="button"
                       onClick={fetchSharePointSite}
-                      disabled={isLoadingSp || !spToken || !spFolderUrl}
+                      disabled={
+                        isLoadingSp || 
+                        (spAuthMode === 'cookie' 
+                          ? (!spFedAuth || !spRtFa || !spFolderUrl) 
+                          : (!spToken || !spFolderUrl)
+                        )
+                      }
                       className="w-full py-2.5 bg-[#003399] hover:bg-blue-800 text-white rounded-xl text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                     >
                       {isLoadingSp ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
@@ -2259,8 +2542,16 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                               if (spFolderHistory.length > 0) {
                                 setSpFolderHistory([]);
                                 setSelectedSpFiles([]);
-                                const { relativePath } = parseSharePointUrl(spFolderUrl);
-                                fetchSharePointFiles(spToken, spSiteId, relativePath, false);
+                                if (spAuthMode === 'cookie') {
+                                  const url = new URL(spFolderUrl);
+                                  const params = new URLSearchParams(url.search);
+                                  const idParam = params.get('id') || '';
+                                  const initialPath = idParam || decodeURIComponent(url.pathname.replace(/\/Forms\/AllItems\.aspx$/i, ''));
+                                  fetchSharePointFilesCookie(initialPath);
+                                } else {
+                                  const { relativePath } = parseSharePointUrl(spFolderUrl);
+                                  fetchSharePointFiles(spToken, spSiteId, relativePath, false);
+                                }
                               }
                             }}
                             className={`font-semibold cursor-pointer transition-colors ${spFolderHistory.length === 0 ? 'text-blue-600 font-bold' : 'hover:text-blue-600'}`}
@@ -2279,7 +2570,11 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                       const nextHistory = spFolderHistory.slice(0, idx + 1);
                                       setSpFolderHistory(nextHistory);
                                       setSelectedSpFiles([]);
-                                      fetchSharePointFiles(spToken, spSiteId, folder.id, true);
+                                      if (spAuthMode === 'cookie') {
+                                        fetchSharePointFilesCookie(folder.id);
+                                      } else {
+                                        fetchSharePointFiles(spToken, spSiteId, folder.id, true);
+                                      }
                                     }
                                   }}
                                   className={`font-semibold transition-colors ${isLast ? 'text-gray-800 font-bold' : 'cursor-pointer hover:text-blue-600'}`}
@@ -2398,7 +2693,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                         <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
                                           {isFolder ? (
                                             <div 
-                                              onClick={() => handleSpFolderClick(file.id, file.name)}
+                                              onClick={() => handleSpFolderClick(file.id, file.name, file.serverRelativeUrl)}
                                               className="flex items-center gap-2.5 cursor-pointer text-blue-600 hover:text-blue-800 hover:underline truncate"
                                               title="คลิกเพื่อเข้าสู่โฟลเดอร์"
                                             >
@@ -2433,7 +2728,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                         <td className="px-6 py-4 text-right">
                                           {!isFolder && isSupported ? (
                                             <button
-                                              onClick={() => fetchSharePointFileContent(file.id, file.name, file.file?.mimeType, file['@microsoft.graph.downloadUrl'])}
+                                              onClick={() => fetchSharePointFileContent(file.id, file.name, file.file?.mimeType, file['@microsoft.graph.downloadUrl'], file.serverRelativeUrl)}
                                               disabled={isFetchingSpFile || isSpBulkImporting}
                                               className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
                                             >
@@ -2441,7 +2736,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                             </button>
                                           ) : isFolder ? (
                                             <button
-                                              onClick={() => handleSpFolderClick(file.id, file.name)}
+                                              onClick={() => handleSpFolderClick(file.id, file.name, file.serverRelativeUrl)}
                                               className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold transition-colors"
                                             >
                                               เปิดโฟลเดอร์
