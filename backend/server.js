@@ -290,9 +290,17 @@ app.post('/api-proxy', async (req, res) => {
     // 4. Prepare headers for the API call
     const apiHeaders = getRequestHeaders(accessToken);
 
+    const cleanClientHeaders = { ...headers };
+    delete cleanClientHeaders['authorization'];
+    delete cleanClientHeaders['Authorization'];
+    delete cleanClientHeaders['x-goog-api-key'];
+    delete cleanClientHeaders['X-Goog-Api-Key'];
+    delete cleanClientHeaders['x-goog-user-project'];
+    delete cleanClientHeaders['X-Goog-User-Project'];
+
     const apiFetchOptions = {
       method: method || 'POST',
-      headers: {...apiHeaders, ...headers},
+      headers: { ...cleanClientHeaders, ...apiHeaders },
       body: body ? body : undefined,
     };
 
