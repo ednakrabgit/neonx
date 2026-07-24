@@ -350,7 +350,7 @@ const __dirname = path.dirname(__filename);
 app.use(express.static(path.join(__dirname, '../frontend/dist')));
 
 // Fallback to index.html for React SPA routing
-app.get('(.*)', (req, res) => {
+app.get('/:any*', (req, res) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
     return res.status(404).send('Not Found');
   }
