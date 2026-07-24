@@ -2,7 +2,9 @@ import React, { useState, useRef } from 'react';
 import { 
   Search, Plus, Folder, FileText, UploadCloud, HardDrive, 
   Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle2, X, Sparkles,
-  Loader2, PlaySquare, Film, Database, Cloud
+  Loader2, PlaySquare, Film, Database, Cloud,
+  Code, Eye, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify,
+  List, ListOrdered, Eraser
 } from 'lucide-react';
 import { DocItem } from '../types.ts';
 import { StorageService } from '../services/storageService.ts';
@@ -20,6 +22,310 @@ const MASTER_TAGS = [
   "รถยนต์", "อัคคีภัย", "เบ็ดเตล็ด", "ขนส่ง", "สุขภาพ", "อุบัติเหตุ", "PDPA", "ข้อมูลส่วนบุคคล", 
   "ฟอกเงิน", "AML", "ทวงถามหนี้", "EV", "รถยนต์ไฟฟ้า"
 ];
+interface HtmlEditorProps {
+  value: string;
+  onChange: (val: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  rows?: number;
+}
+
+function HtmlEditor({ value, onChange, disabled = false, placeholder = '', rows = 8 }: HtmlEditorProps) {
+  const [editorMode, setEditorMode] = useState<'plain' | 'html'>('plain');
+  const [htmlSubMode, setHtmlSubMode] = useState<'code' | 'preview'>('code');
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  // Sync state value to contentEditable div
+  React.useEffect(() => {
+    if (editorRef.current && editorMode === 'html' && htmlSubMode === 'preview') {
+      const targetVal = value || '';
+      if (editorRef.current.innerHTML !== targetVal) {
+        editorRef.current.innerHTML = targetVal;
+      }
+    }
+  }, [value, editorMode, htmlSubMode]);
+
+  const handleInput = () => {
+    if (editorRef.current) {
+      onChange(editorRef.current.innerHTML);
+    }
+  };
+
+  const executeCommand = (command: string, arg: string = '') => {
+    if (disabled) return;
+    document.execCommand(command, false, arg);
+    handleInput();
+    if (editorRef.current) {
+      editorRef.current.focus();
+    }
+  };
+
+  const handleColorChange = (e: React.ChangeEvent<HTMLInputElement>, command: string) => {
+    executeCommand(command, e.target.value);
+  };
+
+  return (
+    <div className="w-full border border-gray-300 rounded-lg overflow-hidden bg-white shadow-sm transition-all focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500">
+      {/* Top Mode Selector */}
+      <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50/80 px-3 py-2">
+        <div className="flex items-center gap-1 bg-gray-200/60 p-0.5 rounded-lg text-xs">
+          <button
+            type="button"
+            onClick={() => setEditorMode('plain')}
+            className={`px-3 py-1.5 rounded-md font-medium transition-all ${
+              editorMode === 'plain'
+                ? 'bg-white text-gray-800 shadow-sm font-semibold'
+                : 'text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            Plain Text
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditorMode('html')}
+            className={`px-3 py-1.5 rounded-md font-medium transition-all ${
+              editorMode === 'html'
+                ? 'bg-white text-gray-800 shadow-sm font-semibold'
+                : 'text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            HTML Editor
+          </button>
+        </div>
+
+        {editorMode === 'html' && (
+          <div className="flex items-center gap-1 bg-gray-200/60 p-0.5 rounded-lg text-xs font-sans">
+            <button
+              type="button"
+              onClick={() => setHtmlSubMode('code')}
+              className={`px-3 py-1.5 rounded-md font-medium transition-all flex items-center gap-1.5 ${
+                htmlSubMode === 'code'
+                  ? 'bg-white text-blue-700 shadow-sm font-semibold'
+                  : 'text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              <Code size={13} /> แก้ไขโค้ด
+            </button>
+            <button
+              type="button"
+              onClick={() => setHtmlSubMode('preview')}
+              className={`px-3 py-1.5 rounded-md font-medium transition-all flex items-center gap-1.5 ${
+                htmlSubMode === 'preview'
+                  ? 'bg-white text-blue-700 shadow-sm font-semibold'
+                  : 'text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              <Eye size={13} /> พรีวิว / WYSIWYG
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Editor Body */}
+      {editorMode === 'plain' ? (
+        <textarea
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          rows={rows}
+          className="w-full px-3 py-2 border-0 focus:ring-0 focus:outline-none text-sm resize-none font-sans"
+          style={{ fontFamily: "'Sarabun', sans-serif" }}
+        />
+      ) : htmlSubMode === 'code' ? (
+        <textarea
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="<h1>เขียนโค้ด HTML ตรงนี้...</h1>"
+          rows={rows}
+          className="w-full px-3 py-2 border-0 focus:ring-0 focus:outline-none text-xs font-mono bg-gray-900 text-green-400 resize-none"
+        />
+      ) : (
+        <div className="flex flex-col">
+          {/* WYSIWYG Tool Bar */}
+          <div className="flex flex-wrap items-center gap-1 bg-gray-50/50 px-2 py-1.5 border-b border-gray-200 text-gray-700 text-sm select-none">
+            {/* Font Size Select */}
+            <select
+              onChange={(e) => executeCommand('fontSize', e.target.value)}
+              defaultValue="3"
+              className="text-xs border border-gray-300 rounded px-1.5 py-0.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+            >
+              <option value="1">10px</option>
+              <option value="2">12px</option>
+              <option value="3">14px</option>
+              <option value="4">16px</option>
+              <option value="5">18px</option>
+              <option value="6">24px</option>
+              <option value="7">32px</option>
+            </select>
+
+            <div className="w-px h-4 bg-gray-300 mx-1" />
+
+            {/* Bold, Italic, Underline, Strikethrough */}
+            <button
+              type="button"
+              onClick={() => executeCommand('bold')}
+              title="ตัวหนา"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <Bold size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('italic')}
+              title="ตัวเอียง"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <Italic size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('underline')}
+              title="ขีดเส้นใต้"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <Underline size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('strikeThrough')}
+              title="ขีดฆ่า"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 text-xs font-bold font-mono"
+            >
+              ab
+            </button>
+
+            <div className="w-px h-4 bg-gray-300 mx-1" />
+
+            {/* Subscript / Superscript */}
+            <button
+              type="button"
+              onClick={() => executeCommand('subscript')}
+              title="ตัวห้อย"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <Subscript size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('superscript')}
+              title="ตัวยก"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <Superscript size={15} />
+            </button>
+
+            <div className="w-px h-4 bg-gray-300 mx-1" />
+
+            {/* Colors */}
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] text-gray-400 font-medium">สีข้อความ</span>
+              <input
+                type="color"
+                onChange={(e) => handleColorChange(e, 'foreColor')}
+                className="w-5 h-5 border border-gray-300 rounded cursor-pointer p-0 bg-transparent"
+                title="เลือกสีข้อความ"
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] text-gray-400 font-medium">ไฮไลต์</span>
+              <input
+                type="color"
+                defaultValue="#ffff00"
+                onChange={(e) => handleColorChange(e, 'hiliteColor')}
+                className="w-5 h-5 border border-gray-300 rounded cursor-pointer p-0 bg-transparent"
+                title="เลือกสีไฮไลต์พื้นหลัง"
+              />
+            </div>
+
+            <div className="w-px h-4 bg-gray-300 mx-1" />
+
+            {/* Alignment */}
+            <button
+              type="button"
+              onClick={() => executeCommand('justifyLeft')}
+              title="ชิดซ้าย"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <AlignLeft size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('justifyCenter')}
+              title="กึ่งกลาง"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <AlignCenter size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('justifyRight')}
+              title="ชิดขวา"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <AlignRight size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('justifyFull')}
+              title="กระจายตัวอักษร"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <AlignJustify size={15} />
+            </button>
+
+            <div className="w-px h-4 bg-gray-300 mx-1" />
+
+            {/* Lists */}
+            <button
+              type="button"
+              onClick={() => executeCommand('insertUnorderedList')}
+              title="รายการจุด"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <List size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => executeCommand('insertOrderedList')}
+              title="รายการเลข"
+              className="p-1 hover:bg-gray-200 rounded text-gray-700 flex items-center justify-center"
+            >
+              <ListOrdered size={15} />
+            </button>
+
+            <div className="w-px h-4 bg-gray-300 mx-1" />
+
+            {/* Clear Formatting */}
+            <button
+              type="button"
+              onClick={() => executeCommand('removeFormat')}
+              title="ล้างรูปแบบฟอร์แมต"
+              className="p-1 hover:bg-gray-200 rounded text-red-500 flex items-center justify-center"
+            >
+              <Eraser size={15} />
+            </button>
+          </div>
+
+          {/* contentEditable Area */}
+          <div
+            ref={editorRef}
+            contentEditable={!disabled}
+            onInput={handleInput}
+            onBlur={handleInput}
+            className="w-full px-4 py-3 min-h-[220px] focus:outline-none prose max-w-none break-words overflow-y-auto"
+            style={{ 
+              fontFamily: "'Sarabun', sans-serif",
+              fontSize: '15px',
+              lineHeight: '1.6'
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function DocumentLibrary({ documents, setDocuments, isAdmin }: DocumentLibraryProps) {
   // UI States
@@ -599,14 +905,23 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">เนื้อหาทั้งหมด (เพื่อส่งเสริม RAG และตอบคำถาม)</label>
-                    <textarea 
-                      rows={6} 
-                      value={selectedFiles.length > 1 ? `(เนื้อหาของแต่ละไฟล์จะถูกนำเข้าและแยกวิเคราะห์และบันทึกอัตโนมัติ)` : formData.content}
-                      onChange={e => setFormData({...formData, content: e.target.value})}
-                      disabled={selectedFiles.length > 1}
-                      placeholder={selectedFiles.length > 1 ? "" : "วางเนื้อหาข้อมูลเชิงลึกตรงนี้ หรืออัปโหลดไฟล์ด้านบนเพื่อดึงข้อความอัตโนมัติ..."} 
-                      className="w-full px-3 py-2 border border-gray-300 disabled:bg-gray-100 disabled:text-gray-500 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
-                    ></textarea>
+                    {selectedFiles.length > 1 ? (
+                      <textarea 
+                        rows={3} 
+                        value="(เนื้อหาของแต่ละไฟล์จะถูกนำเข้าและแยกวิเคราะห์และบันทึกอัตโนมัติ)"
+                        disabled
+                        className="w-full px-3 py-2 border border-gray-300 bg-gray-100 text-gray-500 rounded-lg text-sm resize-none font-sans"
+                        style={{ fontFamily: "'Sarabun', sans-serif" }}
+                      />
+                    ) : (
+                      <HtmlEditor 
+                        value={formData.content} 
+                        onChange={val => setFormData({...formData, content: val})}
+                        disabled={selectedFiles.length > 1}
+                        placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้ หรืออัปโหลดไฟล์ด้านบนเพื่อดึงข้อความอัตโนมัติ..."
+                        rows={8}
+                      />
+                    )}
                     {selectedFiles.length <= 1 && (
                       <p className="text-[11px] text-gray-400 mt-1">รองรับการใช้ HTML Tag เช่น &lt;b&gt;, &lt;br/&gt;, &lt;a&gt;</p>
                     )}
@@ -690,12 +1005,12 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">รายละเอียดเนื้อหา (เพื่อส่งเสริม RAG)</label>
-                      <textarea 
-                        rows={4} 
-                        value={formData.content}
-                        onChange={e => setFormData({...formData, content: e.target.value})}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
-                      ></textarea>
+                      <HtmlEditor 
+                        value={formData.content} 
+                        onChange={val => setFormData({...formData, content: val})}
+                        placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้..."
+                        rows={6}
+                      />
                     </div>
                     <div>
                       <div className="flex justify-between items-center mb-1">
@@ -774,12 +1089,12 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">รายละเอียดเนื้อหา (เพื่อส่งเสริม RAG)</label>
-                      <textarea 
-                        rows={4} 
-                        value={formData.content}
-                        onChange={e => setFormData({...formData, content: e.target.value})}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
-                      ></textarea>
+                      <HtmlEditor 
+                        value={formData.content} 
+                        onChange={val => setFormData({...formData, content: val})}
+                        placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้..."
+                        rows={6}
+                      />
                     </div>
                     <div>
                       <div className="flex justify-between items-center mb-1">
@@ -934,12 +1249,12 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">เนื้อหาทั้งหมด</label>
-                    <textarea 
-                      rows={10} 
-                      value={formData.content}
-                      onChange={e => setFormData({...formData, content: e.target.value})}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
-                    ></textarea>
+                      <HtmlEditor 
+                        value={formData.content} 
+                        onChange={val => setFormData({...formData, content: val})}
+                        placeholder="เขียนหรือแก้ไขเนื้อหาเชิงลึกตรงนี้..."
+                        rows={12}
+                      />
                   </div>
 
                   <div>
@@ -974,9 +1289,20 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                     </div>
                   </div>
                   
-                  <div className="prose max-w-none text-gray-700 mb-8 whitespace-pre-wrap">
-                    {selectedDoc.content || <span className="text-gray-400 italic">ไม่มีเนื้อหา</span>}
-                  </div>
+                  {selectedDoc.content && /<\/?[a-z][\s\S]*>/i.test(selectedDoc.content) ? (
+                    <div 
+                      className="prose max-w-none text-gray-700 mb-8 font-sans" 
+                      style={{ fontFamily: "'Sarabun', sans-serif" }}
+                      dangerouslySetInnerHTML={{ __html: selectedDoc.content }}
+                    />
+                  ) : (
+                    <div 
+                      className="prose max-w-none text-gray-700 mb-8 whitespace-pre-wrap font-sans"
+                      style={{ fontFamily: "'Sarabun', sans-serif" }}
+                    >
+                      {selectedDoc.content || <span className="text-gray-400 italic">ไม่มีเนื้อหา</span>}
+                    </div>
+                  )}
 
                   {selectedDoc.youtubeUrl && (
                     <div className="mb-4">
