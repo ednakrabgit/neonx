@@ -370,7 +370,7 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
         <div className="flex-1 overflow-y-auto space-y-4">
           {filteredFaqs.map((faq) => {
             const isExpanded = expandedFaqs[faq.id];
-            const isLongText = faq.answer.length > 150;
+            const isLongText = faq.answer.length > 300;
 
             return (
               <div key={faq.id} className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 hover:border-blue-300 transition-colors">
@@ -401,7 +401,7 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
                   <div className="flex items-start gap-2">
                     <span className="font-semibold text-green-600 mt-0.5">A:</span>
                     <div className="flex-1 min-w-0">
-                      <div className={`whitespace-pre-wrap ${!isExpanded ? 'line-clamp-2' : ''}`}>
+                      <div className={`whitespace-pre-wrap ${!isExpanded ? 'line-clamp-4' : ''}`}>
                         {formatText(faq.answer)}
                       </div>
                       {isLongText && (
