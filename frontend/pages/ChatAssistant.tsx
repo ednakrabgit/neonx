@@ -23,6 +23,75 @@ function extractYoutubeVideos(text: string) {
   return videos;
 }
 
+// Generate dynamic suggestions based on query and answer
+function generateDynamicSuggestions(query: string, answer: string): string[] {
+  const textToAnalyze = (query + " " + answer).toLowerCase();
+
+  const poolRenewal = [
+    'ต่อใบอนุญาตใช้เอกสารอะไรบ้าง',
+    'ค่าธรรมเนียมต่อใบอนุญาตเท่าไหร่',
+    'ใบอนุญาตหมดอายุต้องสอบใหม่ไหม',
+    'ต่ออายุครั้งที่ 4 ต้องอบรมกี่ชั่วโมง',
+    'ช่องทางยื่นต่อใบอนุญาต คปภ',
+    'การอบรม CPD ยื่นเรื่องอย่างไร'
+  ];
+
+  const poolTraining = [
+    'ค่าอบรมแต่ละหลักสูตรเท่าไหร่',
+    'ตารางอบรม คปภ ปี 2569',
+    'จองอบรมแล้วยกเลิกได้ไหม',
+    'ขอใบรับรองอบรมได้ช่องทางไหน',
+    'อบรมเก็บชั่วโมงออนไลน์ทำอย่างไร',
+    'ติดต่อจองอบรมกลุ่มใหญ่'
+  ];
+
+  const poolExam = [
+    'เกณฑ์คะแนนสอบผ่าน คปภ',
+    'แนวข้อสอบตัวแทนวินาศภัย',
+    'สมัครสอบ คปภ ได้ที่ไหนบ้าง',
+    'ค่าธรรมเนธรรมสมัครสอบ คปภ',
+    'ถ้าสอบไม่ผ่านต้องทำอย่างไร'
+  ];
+
+  const poolGeneral = [
+    'ประกันวินาศภัยคืออะไร',
+    'ประกันชั้น 1 คุ้มครองอะไรบ้าง',
+    'ขั้นตอนการเคลมประกันวิริยะ',
+    'ติดต่อทีมอบรมวิริยะช่องทางไหน',
+    'พ.ร.บ. คุ้มครองอะไรบ้าง',
+    'ตัวแทนกับนายหน้าต่างกันอย่างไร'
+  ];
+
+  let selectedPool: string[] = [];
+
+  if (textToAnalyze.includes('ต่ออายุ') || textToAnalyze.includes('ใบอนุญาต') || textToAnalyze.includes('หมดอายุ') || textToAnalyze.includes('cpd')) {
+    selectedPool = [...poolRenewal];
+  } else if (textToAnalyze.includes('อบรม') || textToAnalyze.includes('หลักสูตร') || textToAnalyze.includes('ตารางอบรม') || textToAnalyze.includes('ชั่วโมง')) {
+    selectedPool = [...poolTraining];
+  } else if (textToAnalyze.includes('สอบ') || textToAnalyze.includes('คปภ') || textToAnalyze.includes('เกณฑ์') || textToAnalyze.includes('แนวข้อสอบ')) {
+    selectedPool = [...poolExam];
+  } else {
+    selectedPool = [...poolGeneral];
+  }
+
+  // Ensure variety
+  if (selectedPool.length < 4) {
+    selectedPool = [...selectedPool, ...poolGeneral];
+  }
+
+  // Remove duplicates
+  const uniquePool = Array.from(new Set(selectedPool));
+
+  // Fisher-Yates Shuffle
+  for (let i = uniquePool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [uniquePool[i], uniquePool[j]] = [uniquePool[j], uniquePool[i]];
+  }
+
+  // Take 4 suggestions
+  return uniquePool.slice(0, 4);
+}
+
 interface ChatAssistantProps {
   faqs: FAQItem[];
   documents: DocItem[];
@@ -123,7 +192,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
   };
 
   const handleSuggestionClick = (suggestion: string) => {
-    setInput(suggestion);
+    handleSend(suggestion);
   };
 
   const handleSaveToFAQ = (msg: Message) => {
@@ -147,7 +216,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     const queryLower = query.toLowerCase();
     let category = 'อื่นๆ';
     let matchedDocsCount = 0;
-    const defaultSuggestions = ['วิธีต่ออายุใบอนุญาต', 'ค่าธรรมเนียมอบรม', 'ตารางอบรมปี 2569', 'ติดต่อทีมอบรมวิริยะ'];
+    const dynamicSuggestions = generateDynamicSuggestions(query, foundAnswer);
 
     // Determine category and matched docs based on the answer content
     if (foundAnswer.includes('อ้างอิง: FAQ')) {
@@ -172,7 +241,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
       category = 'ไม่พบข้อมูล (Unanswered)';
     }
 
-    return { category, matchedDocsCount, suggestions: defaultSuggestions };
+    return { category, matchedDocsCount, suggestions: dynamicSuggestions };
   };
 
   const handleSend = async (overrideInput?: string) => {
