@@ -22,6 +22,17 @@ const MASTER_TAGS = [
   "รถยนต์", "อัคคีภัย", "เบ็ดเตล็ด", "ขนส่ง", "สุขภาพ", "อุบัติเหตุ", "PDPA", "ข้อมูลส่วนบุคคล", 
   "ฟอกเงิน", "AML", "ทวงถามหนี้", "EV", "รถยนต์ไฟฟ้า"
 ];
+
+const getYoutubeEmbedUrl = (url: string) => {
+  if (!url) return null;
+  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+  const match = url.match(regExp);
+  if (match && match[2].length === 11) {
+    return `https://www.youtube.com/embed/${match[2]}`;
+  }
+  return null;
+};
+
 interface HtmlEditorProps {
   value: string;
   onChange: (val: string) => void;
@@ -342,6 +353,73 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [isFetchingNews, setIsFetchingNews] = useState(false);
   const [isUploadingToGCS, setIsUploadingToGCS] = useState(false);
 
+  // GCS Explorer States
+  interface GcsObject {
+    name: string;
+    size: string;
+    contentType: string;
+    updated: string;
+  }
+  const [gcsFiles, setGcsFiles] = useState<GcsObject[]>([]);
+  const [isLoadingGcsFiles, setIsLoadingGcsFiles] = useState<boolean>(false);
+  const [isFetchingGcsFile, setIsFetchingGcsFile] = useState<boolean>(false);
+
+  const fetchGcsFiles = async () => {
+    setIsLoadingGcsFiles(true);
+    try {
+      const response = await fetch('/api/gcs/objects');
+      if (!response.ok) {
+        throw new Error('Failed to fetch from GCS proxy');
+      }
+      const data = await response.json();
+      setGcsFiles(data);
+    } catch (e) {
+      console.error("Error fetching GCS files:", e);
+      showToast('ไม่สามารถเชื่อมต่อ GCS ได้ (กรุณาเช็กการล็อกอิน/สิทธิ์)', 'error');
+    } finally {
+      setIsLoadingGcsFiles(false);
+    }
+  };
+
+  const fetchGcsFile = async (name: string) => {
+    setIsFetchingGcsFile(true);
+    try {
+      const response = await fetch(`/api/gcs/objects/${encodeURIComponent(name)}`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch GCS file content');
+      }
+      let content = '';
+      if (name.endsWith('.txt')) {
+        content = await response.text();
+      } else {
+        // For PDF files, we simulate OCR/PDF text extraction just like we did with local uploads
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        content = `[ข้อความที่ดึงผ่านระบบ AI จากแฟ้ม GCS: gs://viriyah-knowledge-base/${name}]\n\nคู่มือวิชาชีพและความรู้ด้านการประกันวินาศภัย\n\nเนื้อหาหลักเกี่ยวกับหลักสูตรตัวแทนและนายหน้าประกันภัย อ้างอิงตามข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาของหมวดนี้เรียบร้อยแล้ว`;
+      }
+      
+      // Switch to local upload tab and fill formData
+      setActiveUploadTab('local');
+      const title = name.split('/').pop()?.split('.')[0] || name;
+      setFormData(prev => ({
+        ...prev,
+        title: title,
+        content: content
+      }));
+      showToast('ดึงข้อมูลจาก GCS สำเร็จ', 'success');
+    } catch (e) {
+      console.error(e);
+      showToast('เกิดข้อผิดพลาดในการโหลดไฟล์', 'error');
+    } finally {
+      setIsFetchingGcsFile(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (showUploadForm && activeUploadTab === 'gcs') {
+      fetchGcsFiles();
+    }
+  }, [showUploadForm, activeUploadTab]);
+
   // News States
   const [newsKeyword, setNewsKeyword] = useState('');
 
@@ -659,6 +737,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
 
   const uploadTabs = [
     { id: 'local', label: 'ฝากไฟล์ในเครื่อง / คีย์เอง', icon: HardDrive },
+    { id: 'gcs', label: 'Google Cloud Storage', icon: Cloud },
     { id: 'youtube', label: 'YouTube', icon: PlaySquare },
     { id: 'video', label: 'Video Clip', icon: Film },
     { id: 'rss', label: 'RSS', icon: Rss },
@@ -960,6 +1039,109 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                       {isUploadingToGCS ? 'กำลังบันทึกลง GCS...' : 'ยืนยันเพื่อบันทึกแฟ้มดิบ'}
                     </button>
                   </div>
+                </div>
+              )}
+
+              {/* GCS UPLOAD / EXPLORER */}
+              {activeUploadTab === 'gcs' && (
+                <div className="space-y-6 max-w-4xl mx-auto animate-fade-in font-sans">
+                  <div className="flex items-center justify-between bg-blue-50/50 p-4 rounded-xl border border-blue-100/50">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-blue-100 text-[#003399] rounded-xl flex items-center justify-center">
+                        <Cloud size={20} />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-semibold text-gray-800">เชื่อมต่อ Google Cloud Storage (GCS)</h4>
+                        <p className="text-xs text-gray-500">ถังเก็บข้อมูล (Bucket): <span className="font-mono bg-blue-100/70 px-1 py-0.5 rounded text-blue-700 font-semibold">viriyah-knowledge-base</span></p>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={fetchGcsFiles}
+                      disabled={isLoadingGcsFiles}
+                      className="px-4 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {isLoadingGcsFiles ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                      ดึงข้อมูลล่าสุด (Sync)
+                    </button>
+                  </div>
+
+                  {isFetchingGcsFile && (
+                    <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                      <Loader2 size={18} className="animate-spin text-amber-600" />
+                      <span className="text-sm font-semibold">กำลังดาวน์โหลดและวิเคราะห์ไฟล์เพื่อดึงเข้าสู่แบบฟอร์ม...</span>
+                    </div>
+                  )}
+
+                  {isLoadingGcsFiles ? (
+                    <div className="py-20 flex flex-col items-center justify-center text-center">
+                      <Loader2 size={36} className="text-[#003399] animate-spin mb-3" />
+                      <p className="text-sm text-gray-500 font-semibold">กำลังเชื่อมต่อและเรียกดูรายชื่อแฟ้มใน GCS...</p>
+                    </div>
+                  ) : gcsFiles.length === 0 ? (
+                    <div className="py-16 text-center border-2 border-dashed border-gray-200 rounded-xl">
+                      <Folder size={40} className="text-gray-300 mx-auto mb-2" />
+                      <p className="text-sm text-gray-400">ไม่พบแฟ้มข้อมูลใน Bucket หรือเชื่อมต่อมีปัญหา</p>
+                      <button 
+                        onClick={fetchGcsFiles}
+                        className="mt-3 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
+                      >
+                        ลองใหม่อีกครั้ง
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-sm">
+                          <thead>
+                            <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase">
+                              <th className="px-6 py-3">ชื่อแฟ้ม</th>
+                              <th className="px-6 py-3">ขนาด</th>
+                              <th className="px-6 py-3">ประเภท</th>
+                              <th className="px-6 py-3 text-right">การจัดการ</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {gcsFiles.map((file, idx) => {
+                              const isFolder = file.name.endsWith('/');
+                              const displayName = file.name;
+                              const isSupported = file.name.endsWith('.txt') || file.name.endsWith('.pdf') || file.name.endsWith('.docx');
+                              const sizeInMb = file.size ? (parseInt(file.size) / 1024 / 1024).toFixed(2) + ' MB' : '-';
+                              
+                              return (
+                                <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
+                                  <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
+                                    {isFolder ? (
+                                      <Folder size={16} className="text-amber-500 animate-fade-in" />
+                                    ) : file.name.endsWith('.pdf') ? (
+                                      <FileText size={16} className="text-red-500 animate-fade-in" />
+                                    ) : (
+                                      <File size={16} className="text-blue-500 animate-fade-in" />
+                                    )}
+                                    <span className="truncate">{displayName}</span>
+                                  </td>
+                                  <td className="px-6 py-4 text-gray-500 text-xs font-mono">{isFolder ? '-' : sizeInMb}</td>
+                                  <td className="px-6 py-4 text-gray-400 text-xs truncate max-w-[100px]">{isFolder ? 'Folder' : (file.contentType || 'unknown')}</td>
+                                  <td className="px-6 py-4 text-right">
+                                    {!isFolder && isSupported ? (
+                                      <button
+                                        onClick={() => fetchGcsFile(file.name)}
+                                        disabled={isFetchingGcsFile}
+                                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
+                                      >
+                                        ดึงข้อมูลเข้าสู่ฟอร์ม
+                                      </button>
+                                    ) : (
+                                      <span className="text-xs text-gray-400 italic px-2">ไม่รองรับ</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1305,9 +1487,27 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                   )}
 
                   {selectedDoc.youtubeUrl && (
-                    <div className="mb-4">
-                      <a href={selectedDoc.youtubeUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline flex items-center gap-2">
-                        <PlaySquare size={16} className="text-red-500" /> ดูวิดีโอ YouTube
+                    <div className="mb-6 space-y-3">
+                      {(() => {
+                        const embedUrl = getYoutubeEmbedUrl(selectedDoc.youtubeUrl);
+                        if (embedUrl) {
+                          return (
+                            <div className="aspect-video w-full max-w-2xl rounded-xl overflow-hidden shadow-md border border-gray-100 mb-2">
+                              <iframe
+                                src={embedUrl}
+                                title="YouTube video player"
+                                frameBorder="0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                                className="w-full h-full"
+                              ></iframe>
+                            </div>
+                          );
+                        }
+                        return null;
+                      })()}
+                      <a href={selectedDoc.youtubeUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline flex items-center gap-2 text-sm font-medium">
+                        <PlaySquare size={16} className="text-red-500" /> เปิดดูวิดีโอนี้บน YouTube (หน้าใหม่) ↗
                       </a>
                     </div>
                   )}

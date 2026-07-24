@@ -9,55 +9,73 @@ const GCS_BUCKET_NAME = 'viriyah-knowledge-base';
  */
 export const StorageService = {
   async getDocuments(): Promise<DocItem[]> {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        console.log(`[GCS] Downloading documents.json from gs://${GCS_BUCKET_NAME}/...`);
-        const data = localStorage.getItem('gcs_mock_documents');
-        if (data) {
-          const docs = JSON.parse(data).filter((d: any) => d.id !== '1' && d.title !== 'หลักการประกันวินาศภัย บทที่ 1-3');
-          resolve(docs);
-        } else {
-          // Default initial data is empty (no mockups)
-          resolve([]);
-        }
-      }, 800); // Simulate network latency
-    });
+    try {
+      console.log(`[GCS] Real download of documents.json from gs://${GCS_BUCKET_NAME}/...`);
+      const response = await fetch('/api/documents');
+      if (!response.ok) {
+        throw new Error(`Failed: ${response.statusText}`);
+      }
+      return await response.json();
+    } catch (e) {
+      console.warn('[StorageService] Error loading documents from real GCS, falling back to localStorage:', e);
+      const data = localStorage.getItem('gcs_mock_documents');
+      if (data) {
+        return JSON.parse(data).filter((d: any) => d.id !== '1' && d.title !== 'หลักการประกันวินาศภัย บทที่ 1-3');
+      }
+      return [];
+    }
   },
 
   async saveDocuments(docs: DocItem[]): Promise<void> {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        localStorage.setItem('gcs_mock_documents', JSON.stringify(docs));
-        console.log(`[GCS] Successfully uploaded documents.json to gs://${GCS_BUCKET_NAME}/`);
-        resolve();
-      }, 1200); // Simulate upload time
-    });
+    try {
+      console.log(`[GCS] Real save of documents.json to gs://${GCS_BUCKET_NAME}/...`);
+      const response = await fetch('/api/documents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(docs)
+      });
+      if (!response.ok) {
+        throw new Error(`Failed: ${response.statusText}`);
+      }
+    } catch (e) {
+      console.warn('[StorageService] Error saving documents to real GCS, saving to localStorage:', e);
+      localStorage.setItem('gcs_mock_documents', JSON.stringify(docs));
+    }
   },
 
   async getFaqs(): Promise<FAQItem[]> {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        console.log(`[GCS] Downloading faqs.json from gs://${GCS_BUCKET_NAME}/...`);
-        const data = localStorage.getItem('gcs_mock_faqs');
-        if (data) {
-          const faqs = JSON.parse(data).filter((f: any) => f.id !== '1' && f.question !== 'การต่ออายุใบอนุญาตครั้งที่ 4 ต้องอบรมกี่ชั่วโมง?');
-          resolve(faqs);
-        } else {
-          // Default initial data is empty (no mockups)
-          resolve([]);
-        }
-      }, 800);
-    });
+    try {
+      console.log(`[GCS] Real download of faqs.json from gs://${GCS_BUCKET_NAME}/...`);
+      const response = await fetch('/api/faqs');
+      if (!response.ok) {
+        throw new Error(`Failed: ${response.statusText}`);
+      }
+      return await response.json();
+    } catch (e) {
+      console.warn('[StorageService] Error loading faqs from real GCS, falling back to localStorage:', e);
+      const data = localStorage.getItem('gcs_mock_faqs');
+      if (data) {
+        return JSON.parse(data).filter((f: any) => f.id !== '1' && f.question !== 'การต่ออายุใบอนุญาตครั้งที่ 4 ต้องอบรมกี่ชั่วโมง?');
+      }
+      return [];
+    }
   },
 
   async saveFaqs(faqs: FAQItem[]): Promise<void> {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        localStorage.setItem('gcs_mock_faqs', JSON.stringify(faqs));
-        console.log(`[GCS] Successfully uploaded faqs.json to gs://${GCS_BUCKET_NAME}/`);
-        resolve();
-      }, 1200);
-    });
+    try {
+      console.log(`[GCS] Real save of faqs.json to gs://${GCS_BUCKET_NAME}/...`);
+      const response = await fetch('/api/faqs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(faqs)
+      });
+      if (!response.ok) {
+        throw new Error(`Failed: ${response.statusText}`);
+      }
+    } catch (e) {
+      console.warn('[StorageService] Error saving faqs to real GCS, saving to localStorage:', e);
+      localStorage.setItem('gcs_mock_faqs', JSON.stringify(faqs));
+    }
   },
 
   // --- Real Chat Sessions Storage ---

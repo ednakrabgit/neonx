@@ -392,6 +392,8 @@ app.post('/api-proxy', async (req, res) => {
   }
 });
 
+const GCS_BUCKET = process.env.GCS_BUCKET_NAME || 'viriyah-knowledge-base';
+
 app.get('/api/google-news', async (req, res) => {
   const keyword = req.query.q;
   if (!keyword) {
@@ -406,6 +408,162 @@ app.get('/api/google-news', async (req, res) => {
     res.send(xmlText);
   } catch (error) {
     console.error('[Google News Proxy] Error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GCS API - Get documents.json
+app.get('/api/documents', async (req, res) => {
+  try {
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('documents.json')}?alt=media`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    });
+
+    if (response.status === 404) {
+      console.log('[GCS API] documents.json not found in GCS, returning empty list');
+      return res.json([]);
+    }
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch documents.json: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    res.json(data);
+  } catch (error) {
+    console.error('[GCS API] Error getting documents.json:', error);
+    res.json([]);
+  }
+});
+
+// GCS API - Save documents.json
+app.post('/api/documents', async (req, res) => {
+  try {
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const documents = req.body;
+    const response = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('documents.json')}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(documents)
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to upload documents.json: ${response.statusText}`);
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[GCS API] Error saving documents.json:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GCS API - Get faqs.json
+app.get('/api/faqs', async (req, res) => {
+  try {
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('faqs.json')}?alt=media`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    });
+
+    if (response.status === 404) {
+      console.log('[GCS API] faqs.json not found in GCS, returning empty list');
+      return res.json([]);
+    }
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch faqs.json: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    res.json(data);
+  } catch (error) {
+    console.error('[GCS API] Error getting faqs.json:', error);
+    res.json([]);
+  }
+});
+
+// GCS API - Save faqs.json
+app.post('/api/faqs', async (req, res) => {
+  try {
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const faqs = req.body;
+    const response = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('faqs.json')}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(faqs)
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to upload faqs.json: ${response.statusText}`);
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[GCS API] Error saving faqs.json:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GCS Explorer - List all objects
+app.get('/api/gcs/objects', async (req, res) => {
+  try {
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to list GCS objects: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    res.json(data.items || []);
+  } catch (error) {
+    console.error('[GCS API] Error listing objects:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GCS Explorer - Get single object content (for importing)
+app.get('/api/gcs/objects/:name', async (req, res) => {
+  try {
+    const name = req.params.name;
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent(name)}?alt=media`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to get GCS object content: ${response.statusText}`);
+    }
+
+    const contentType = response.headers.get('content-type');
+    const buffer = await response.arrayBuffer();
+
+    res.set('Content-Type', contentType || 'application/octet-stream');
+    res.send(Buffer.from(buffer));
+  } catch (error) {
+    console.error('[GCS API] Error getting GCS object:', error);
     res.status(500).json({ error: error.message });
   }
 });
