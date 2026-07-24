@@ -117,9 +117,13 @@ const ALLOWED_UPSTREAM_HOSTS = new Set([
 ]);
 
 // Uses Google Application Default Credentials (ADC).
-// Users need to run "gcloud auth application-default login" in order to use the proxy.
+// Supports loading credentials directly from GOOGLE_APPLICATION_CREDENTIALS_JSON env variable (for Render).
+// Otherwise falls back to local gcloud ADC.
 const auth = new GoogleAuth({
   scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+  credentials: process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
+    ? JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON)
+    : undefined
 });
 
 function escapeRegex(str) {

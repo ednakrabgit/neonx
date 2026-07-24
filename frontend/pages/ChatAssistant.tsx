@@ -173,10 +173,10 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     saveMessageToHistory('user', userMsg.text);
 
     try {
-      const apiKey = process.env.API_KEY || localStorage.getItem('gDriveApiKey'); 
+      const apiKey = process.env.API_KEY || localStorage.getItem('gDriveApiKey') || 'gcp-adc'; 
       
-      // If no real API key is provided, use a smart local search to simulate RAG + General Knowledge
-      if (!apiKey || apiKey === 'MOCK_API_KEY' || apiKey === 'undefined') {
+      // Fall back to local mock search ONLY if user explicitly configures 'MOCK_API_KEY'
+      if (apiKey === 'MOCK_API_KEY') {
         setTimeout(() => {
           const queryLower = userMsg.text.toLowerCase();
           let foundAnswer = '';
