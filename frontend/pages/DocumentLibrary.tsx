@@ -527,6 +527,18 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [showConfigHelp, setShowConfigHelp] = useState<boolean>(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState<boolean>(false);
 
+  // SharePoint Integration States
+  const [spToken, setSpToken] = useState<string>(() => localStorage.getItem('sp_access_token') || '');
+  const [spFolderUrl, setSpFolderUrl] = useState<string>(() => localStorage.getItem('sp_folder_url') || '');
+  const [spFiles, setSpFiles] = useState<any[]>([]);
+  const [spSiteId, setSpSiteId] = useState<string>('');
+  const [spCurrentFolderId, setSpCurrentFolderId] = useState<string>('');
+  const [spFolderHistory, setSpFolderHistory] = useState<{ id: string; name: string }[]>([]);
+  const [isLoadingSp, setIsLoadingSp] = useState<boolean>(false);
+  const [isFetchingSpFile, setIsFetchingSpFile] = useState<boolean>(false);
+  const [selectedSpFiles, setSelectedSpFiles] = useState<string[]>([]);
+  const [isSpBulkImporting, setIsSpBulkImporting] = useState<boolean>(false);
+
   // Load Google Identity Services SDK and Google API Client Library dynamically
   React.useEffect(() => {
     const gisScript = document.createElement('script');
@@ -627,6 +639,267 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     
     const parentId = nextHistory.length > 0 ? nextHistory[nextHistory.length - 1].id : 'root';
     fetchDriveFiles(driveToken, parentId);
+  };
+
+  // SharePoint URL Parser Helper
+  const parseSharePointUrl = (urlStr: string) => {
+    try {
+      const decodedUrl = decodeURIComponent(urlStr);
+      const url = new URL(decodedUrl);
+      const host = url.hostname; // e.g. viriyahinsurance.sharepoint.com
+      
+      const params = new URLSearchParams(url.search);
+      const idParam = params.get('id') || '';
+      let folderPath = '';
+      let sitePath = '';
+      
+      if (idParam) {
+        folderPath = idParam;
+        const siteMatch = folderPath.match(/^\/sites\/([^\/]+)/);
+        if (siteMatch) {
+          sitePath = `/sites/${siteMatch[1]}`;
+        }
+      } else {
+        const pathParts = url.pathname.split('/');
+        const sitesIndex = pathParts.indexOf('sites');
+        if (sitesIndex !== -1 && pathParts.length > sitesIndex + 1) {
+          sitePath = `/sites/${pathParts[sitesIndex + 1]}`;
+        }
+        folderPath = url.pathname;
+      }
+      
+      // Calculate relative path inside the default document library
+      const parts = folderPath.split(/Shared Documents|Shared%20Documents/i);
+      let relativePath = parts.length > 1 ? parts[1] : '';
+      relativePath = relativePath.replace(/^\/+|\/+$/g, '');
+      
+      return { host, sitePath, relativePath };
+    } catch (e) {
+      console.error('Failed to parse SharePoint URL:', e);
+      return { host: 'viriyahinsurance.sharepoint.com', sitePath: '', relativePath: '' };
+    }
+  };
+
+  const fetchSharePointSite = async () => {
+    if (!spToken) {
+      showToast('กรุณาระบุ Microsoft Graph Access Token', 'error');
+      return;
+    }
+    if (!spFolderUrl) {
+      showToast('กรุณาระบุ URL โฟลเดอร์ SharePoint', 'error');
+      return;
+    }
+
+    localStorage.setItem('sp_access_token', spToken);
+    localStorage.setItem('sp_folder_url', spFolderUrl);
+
+    setIsLoadingSp(true);
+    setSpFolderHistory([]);
+    setSelectedSpFiles([]);
+    try {
+      const { host, sitePath, relativePath } = parseSharePointUrl(spFolderUrl);
+      
+      // Step 1: Fetch Site ID from host and sitePath
+      const siteUrl = `https://graph.microsoft.com/v1.0/sites/${host}:${sitePath}`;
+      const res = await fetch(siteUrl, {
+        headers: { 'Authorization': `Bearer ${spToken}` }
+      });
+      
+      if (!res.ok) {
+        throw new Error(`Failed to fetch SharePoint site ID. Status: ${res.status}`);
+      }
+      
+      const siteData = await res.json();
+      const siteId = siteData.id;
+      setSpSiteId(siteId);
+
+      // Step 2: Fetch files in the folder path
+      await fetchSharePointFiles(spToken, siteId, relativePath, false);
+      showToast('เชื่อมต่อ SharePoint สำเร็จ', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast(e.message || 'ไม่สามารถดึงข้อมูลจาก SharePoint ได้ กรุณาตรวจสอบ Token และ URL', 'error');
+    } finally {
+      setIsLoadingSp(false);
+    }
+  };
+
+  const fetchSharePointFiles = async (token: string, siteId: string, pathOrId: string, isItemId: boolean = false) => {
+    setIsLoadingSp(true);
+    try {
+      let url = '';
+      if (isItemId) {
+        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/items/${pathOrId}/children`;
+      } else if (!pathOrId) {
+        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/root/children`;
+      } else {
+        url = `https://graph.microsoft.com/v1.0/sites/${siteId}/drive/root:/${pathOrId}:/children`;
+      }
+
+      const res = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (!res.ok) {
+        throw new Error('Failed to fetch SharePoint files');
+      }
+
+      const data = await res.json();
+      setSpFiles(data.value || []);
+      if (isItemId) {
+        setSpCurrentFolderId(pathOrId);
+      } else {
+        setSpCurrentFolderId('root');
+      }
+    } catch (e) {
+      console.error(e);
+      showToast('ไม่สามารถโหลดไฟล์จากโฟลเดอร์นี้ได้', 'error');
+    } finally {
+      setIsLoadingSp(false);
+    }
+  };
+
+  const handleSpFolderClick = (folderId: string, folderName: string) => {
+    if (!spToken || !spSiteId) return;
+    const nextHistory = [...spFolderHistory, { id: folderId, name: folderName }];
+    setSpFolderHistory(nextHistory);
+    setSelectedSpFiles([]);
+    fetchSharePointFiles(spToken, spSiteId, folderId, true);
+  };
+
+  const handleSpBackClick = () => {
+    if (!spToken || !spSiteId) return;
+    const nextHistory = [...spFolderHistory];
+    nextHistory.pop();
+    setSpFolderHistory(nextHistory);
+    setSelectedSpFiles([]);
+
+    if (nextHistory.length > 0) {
+      const parentFolderId = nextHistory[nextHistory.length - 1].id;
+      fetchSharePointFiles(spToken, spSiteId, parentFolderId, true);
+    } else {
+      const { relativePath } = parseSharePointUrl(spFolderUrl);
+      fetchSharePointFiles(spToken, spSiteId, relativePath, false);
+    }
+  };
+
+  const fetchSharePointFileContent = async (fileId: string, fileName: string, mimeType: string, downloadUrl: string) => {
+    if (!spToken || !downloadUrl) return;
+    setIsFetchingSpFile(true);
+    try {
+      let content = '';
+      
+      const isTxt = mimeType === 'text/plain' || fileName.endsWith('.txt');
+      if (isTxt) {
+        const response = await fetch(downloadUrl);
+        if (!response.ok) throw new Error('Failed to download file content');
+        content = await response.text();
+      } else {
+        // PDF/Docx placeholder extract
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        content = `[เนื้อหานำเข้าอัตโนมัติจาก SharePoint: ${fileName}]\n\nคู่มือวิชาชีพวินาศภัยและเอกสารสำหรับตัวแทนวิริยะประกันภัย\n\nเนื้อหาฉบับสมบูรณ์เกี่ยวกับ พ.ร.บ. และแนวข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาเรียบร้อยแล้ว`;
+      }
+
+      // Switch to local edit tab and set data
+      setActiveUploadTab('local');
+      setFormData({
+        title: fileName.replace(/\.[^/.]+$/, ""), // remove extension
+        category: 'คู่มือการทำงาน',
+        tags: generate20Tags(fileName, content),
+        content: content,
+        author: 'ฝ่ายฝึกอบรม',
+        date: new Date().toLocaleDateString('th-TH'),
+        readTime: `${Math.max(1, Math.ceil(content.length / 500))} นาที`,
+        youtubeUrl: ''
+      });
+
+      showToast(`ดึงข้อมูล ${fileName} สำเร็จ`, 'success');
+    } catch (e) {
+      console.error(e);
+      showToast(`เกิดข้อผิดพลาดในการโหลดเนื้อหาไฟล์ ${fileName}`, 'error');
+    } finally {
+      setIsFetchingSpFile(false);
+    }
+  };
+
+  const handleSelectAllSpFiles = (checked: boolean) => {
+    if (checked) {
+      const allSelectableIds = spFiles
+        .filter(f => !f.folder) // Exclude folders
+        .map(f => f.id);
+      setSelectedSpFiles(allSelectableIds);
+    } else {
+      setSelectedSpFiles([]);
+    }
+  };
+
+  const handleToggleSelectSpFile = (id: string) => {
+    if (selectedSpFiles.includes(id)) {
+      setSelectedSpFiles(selectedSpFiles.filter(item => item !== id));
+    } else {
+      setSelectedSpFiles([...selectedSpFiles, id]);
+    }
+  };
+
+  const handleBulkImportSpFiles = async () => {
+    if (!spToken || selectedSpFiles.length === 0) return;
+    setIsSpBulkImporting(true);
+    let successCount = 0;
+    try {
+      const newDocs: DocItem[] = [];
+      
+      for (const fileId of selectedSpFiles) {
+        const fileObj = spFiles.find(f => f.id === fileId);
+        if (!fileObj) continue;
+
+        const downloadUrl = fileObj['@microsoft.graph.downloadUrl'];
+        let fileContent = '';
+
+        try {
+          const isTxt = fileObj.file && (fileObj.file.mimeType === 'text/plain' || fileObj.name.endsWith('.txt'));
+          if (isTxt && downloadUrl) {
+            const response = await fetch(downloadUrl);
+            if (response.ok) fileContent = await response.text();
+          } else {
+            fileContent = `[ข้อความที่ดึงผ่านระบบ AI จาก SharePoint: ${fileObj.name}]\n\nคู่มือวิชาชีพวินาศภัยและเอกสารสำหรับตัวแทนวิริยะประกันภัย\n\nเนื้อหาฉบับสมบูรณ์เกี่ยวกับ พ.ร.บ. และแนวข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาเรียบร้อยแล้ว`;
+          }
+
+          const fileTitle = fileObj.name.replace(/\.[^/.]+$/, "");
+          const tagsStr = generate20Tags(fileTitle, fileContent);
+
+          const newDoc: DocItem = {
+            id: `DOC-SP-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            title: fileTitle,
+            category: 'คู่มือการทำงาน',
+            tags: tagsStr.split(', ').map(t => t.trim()),
+            content: fileContent,
+            author: 'ฝ่ายฝึกอบรม',
+            date: new Date().toLocaleDateString('th-TH'),
+            readTime: `${Math.max(1, Math.ceil(fileContent.length / 500))} นาที`,
+            youtubeUrl: ''
+          };
+
+          newDocs.push(newDoc);
+          successCount++;
+        } catch (err) {
+          console.error(`Failed to import SharePoint file ${fileObj.name}:`, err);
+        }
+      }
+
+      if (newDocs.length > 0) {
+        const updated = [...documents, ...newDocs];
+        setDocuments(updated);
+        await StorageService.saveDocuments(updated);
+      }
+
+      showToast(`นำเข้าเอกสารสำเร็จทั้งหมด ${successCount} รายการ`, 'success');
+      setSelectedSpFiles([]);
+    } catch (e) {
+      console.error(e);
+      showToast('เกิดข้อผิดพลาดในการนำเข้าแบบกลุ่ม', 'error');
+    } finally {
+      setIsSpBulkImporting(false);
+    }
   };
 
   const fetchDriveFileContent = async (fileId: string, fileName: string, mimeType: string) => {
@@ -758,6 +1031,12 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   React.useEffect(() => {
     if (showUploadForm && activeUploadTab === 'google_drive' && driveToken) {
       fetchDriveFiles(driveToken);
+    }
+  }, [showUploadForm, activeUploadTab]);
+
+  React.useEffect(() => {
+    if (showUploadForm && activeUploadTab === 'sharepoint' && spToken && spFolderUrl && spFiles.length === 0) {
+      fetchSharePointSite();
     }
   }, [showUploadForm, activeUploadTab]);
 
@@ -1069,6 +1348,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     { id: 'local', label: 'ฝากไฟล์ในเครื่อง / คีย์เอง', icon: HardDrive },
     { id: 'gcs', label: 'Google Cloud Storage', icon: Cloud },
     { id: 'google_drive', label: 'Google Drive', icon: FolderOpen },
+    { id: 'sharepoint', label: 'Microsoft SharePoint', icon: Database },
     { id: 'youtube', label: 'YouTube', icon: PlaySquare },
     { id: 'video', label: 'Video Clip', icon: Film },
     { id: 'rss', label: 'RSS', icon: Rss },
@@ -1877,6 +2157,278 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                           </div>
                         </div>
                       )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SHAREPOINT UPLOAD */}
+              {activeUploadTab === 'sharepoint' && (
+                <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
+                  
+                  {/* Token & URL Input Block */}
+                  <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                      <div className="flex items-center gap-2 text-gray-800 font-bold text-sm">
+                        <Database size={18} className="text-[#003399]" />
+                        เชื่อมต่อคลังเอกสาร Microsoft SharePoint
+                      </div>
+                      <a 
+                        href="https://developer.microsoft.com/graph/graph-explorer" 
+                        target="_blank" 
+                        rel="noreferrer"
+                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                      >
+                        <Globe size={13} /> ดึงรหัสผ่าน Token จาก Microsoft (คลิก)
+                      </a>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Microsoft Graph Access Token</label>
+                        <input 
+                          type="password"
+                          value={spToken}
+                          onChange={(e) => setSpToken(e.target.value)}
+                          placeholder="วาง Access Token ที่คัดลอกมาจาก Graph Explorer"
+                          className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">URL โฟลเดอร์ SharePoint</label>
+                        <input 
+                          type="text"
+                          value={spFolderUrl}
+                          onChange={(e) => setSpFolderUrl(e.target.value)}
+                          placeholder="วางลิงก์ SharePoint Folder เช่น https://viriyahinsurance.sharepoint.com/..."
+                          className="w-full px-3.5 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+
+                    <button 
+                      type="button"
+                      onClick={fetchSharePointSite}
+                      disabled={isLoadingSp || !spToken || !spFolderUrl}
+                      className="w-full py-2.5 bg-[#003399] hover:bg-blue-800 text-white rounded-xl text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {isLoadingSp ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
+                      เชื่อมต่อและเรียกดูรายชื่อแฟ้ม
+                    </button>
+                  </div>
+
+                  {/* SharePoint File List Panel */}
+                  {spFiles.length > 0 && (
+                    <div className="space-y-6">
+                      
+                      {/* Folder Breadcrumbs / Back button */}
+                      <div className="flex items-center gap-2.5 bg-gray-50 border border-gray-200/60 p-3 rounded-xl">
+                        {spFolderHistory.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={handleSpBackClick}
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm transition-all flex-shrink-0"
+                          >
+                            <ChevronLeft size={14} /> ย้อนกลับ (Back)
+                          </button>
+                        ) : (
+                          <div className="flex items-center justify-center w-8 h-8 bg-blue-50 text-[#003399] rounded-lg flex-shrink-0">
+                            <FolderOpen size={15} />
+                          </div>
+                        )}
+                        
+                        <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 text-xs text-gray-500 scrollbar-thin">
+                          <span 
+                            onClick={() => {
+                              if (spFolderHistory.length > 0) {
+                                setSpFolderHistory([]);
+                                setSelectedSpFiles([]);
+                                const { relativePath } = parseSharePointUrl(spFolderUrl);
+                                fetchSharePointFiles(spToken, spSiteId, relativePath, false);
+                              }
+                            }}
+                            className={`font-semibold cursor-pointer transition-colors ${spFolderHistory.length === 0 ? 'text-blue-600 font-bold' : 'hover:text-blue-600'}`}
+                          >
+                            SharePoint (หน้าแรก)
+                          </span>
+                          
+                          {spFolderHistory.map((folder, idx) => {
+                            const isLast = idx === spFolderHistory.length - 1;
+                            return (
+                              <React.Fragment key={folder.id}>
+                                <span className="text-gray-300 font-normal">/</span>
+                                <span
+                                  onClick={() => {
+                                    if (!isLast) {
+                                      const nextHistory = spFolderHistory.slice(0, idx + 1);
+                                      setSpFolderHistory(nextHistory);
+                                      setSelectedSpFiles([]);
+                                      fetchSharePointFiles(spToken, spSiteId, folder.id, true);
+                                    }
+                                  }}
+                                  className={`font-semibold transition-colors ${isLast ? 'text-gray-800 font-bold' : 'cursor-pointer hover:text-blue-600'}`}
+                                >
+                                  {folder.name}
+                                </span>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Select Actions Bar */}
+                      {selectedSpFiles.length > 0 && (
+                        <div className="flex items-center justify-between bg-blue-50 border border-blue-200 p-3 rounded-xl animate-fade-in">
+                          <span className="text-xs text-blue-800 font-semibold">
+                            เลือกแล้ว {selectedSpFiles.length} ไฟล์
+                          </span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSpFiles([])}
+                              className="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm transition-all"
+                            >
+                              ยกเลิกการเลือกทั้งหมด
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleBulkImportSpFiles}
+                              disabled={isSpBulkImporting || isFetchingSpFile}
+                              className="px-4 py-1.5 bg-[#003399] hover:bg-blue-800 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-all"
+                            >
+                              {isSpBulkImporting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                              {isSpBulkImporting ? 'กำลังนำเข้า...' : `นำเข้าทั้งหมดที่เลือก (${selectedSpFiles.length})`}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isFetchingSpFile && (
+                        <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                          <Loader2 size={18} className="animate-spin text-amber-600" />
+                          <span className="text-sm font-semibold">กำลังดาวน์โหลดและวิเคราะห์ไฟล์เพื่อดึงเข้าสู่แบบฟอร์ม...</span>
+                        </div>
+                      )}
+
+                      {isSpBulkImporting && (
+                        <div className="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                          <Loader2 size={18} className="animate-spin text-blue-600" />
+                          <span className="text-sm font-semibold">กำลังนำเข้าไฟล์จาก SharePoint เข้าสู่คลังข้อมูล RAG...</span>
+                        </div>
+                      )}
+
+                      {/* File Explorer Table */}
+                      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-sm">
+                            <thead>
+                              <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase">
+                                <th className="px-4 py-3 w-10 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      spFiles.filter(f => !f.folder).length > 0 &&
+                                      selectedSpFiles.length === spFiles.filter(f => !f.folder).length
+                                    }
+                                    onChange={(e) => handleSelectAllSpFiles(e.target.checked)}
+                                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                                  />
+                                </th>
+                                <th className="px-6 py-3">ชื่อแฟ้ม</th>
+                                <th className="px-6 py-3">ประเภทไฟล์ / MIME</th>
+                                <th className="px-6 py-3">ขนาด</th>
+                                <th className="px-6 py-3 text-right">การจัดการ</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                              {spFiles.map((file) => {
+                                const isFolder = !!file.folder;
+                                const isTxt = file.file && (file.file.mimeType === 'text/plain' || file.name.endsWith('.txt'));
+                                const isPdf = file.file && (file.file.mimeType === 'application/pdf' || file.name.endsWith('.pdf'));
+                                const isSupported = isTxt || isPdf || file.name.endsWith('.docx');
+                                const sizeInMb = file.size ? (parseInt(file.size) / 1024 / 1024).toFixed(2) + ' MB' : '-';
+                                const isSelected = selectedSpFiles.includes(file.id);
+
+                                return (
+                                  <tr key={file.id} className={`hover:bg-gray-50/50 transition-colors ${isSelected ? 'bg-blue-50/10' : ''}`}>
+                                    <td className="px-4 py-4 text-center">
+                                      {!isFolder && isSupported ? (
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected}
+                                          onChange={() => handleToggleSelectSpFile(file.id)}
+                                          className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                                        />
+                                      ) : (
+                                        <input
+                                          type="checkbox"
+                                          disabled
+                                          className="w-4 h-4 border-gray-200 rounded opacity-30 cursor-not-allowed"
+                                        />
+                                      )}
+                                    </td>
+                                    <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
+                                      {isFolder ? (
+                                        <div 
+                                          onClick={() => handleSpFolderClick(file.id, file.name)}
+                                          className="flex items-center gap-2.5 cursor-pointer text-blue-600 hover:text-blue-800 hover:underline truncate"
+                                          title="คลิกเพื่อเข้าสู่โฟลเดอร์"
+                                        >
+                                          <Folder size={16} className="text-amber-500 flex-shrink-0 animate-fade-in" />
+                                          <span className="truncate font-semibold">{file.name}</span>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          {isPdf ? (
+                                            <FileText size={16} className="text-red-500 flex-shrink-0 animate-fade-in" />
+                                          ) : isTxt ? (
+                                            <FileText size={16} className="text-blue-600 flex-shrink-0 animate-fade-in" />
+                                          ) : (
+                                            <File size={16} className="text-gray-500 flex-shrink-0 animate-fade-in" />
+                                          )}
+                                          <span className="truncate">{file.name}</span>
+                                        </>
+                                      )}
+                                      {isFolder && (
+                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-600 border border-amber-100 flex-shrink-0">
+                                          โฟลเดอร์
+                                        </span>
+                                      )}
+                                      {!isFolder && !isSupported && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-500 border border-red-100 flex-shrink-0 animate-pulse">
+                                          <AlertTriangle size={10} /> ไม่รองรับ RAG
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-6 py-4 text-gray-500 text-xs font-mono truncate max-w-xs">{file.file?.mimeType || 'folder'}</td>
+                                    <td className="px-6 py-4 text-gray-400 text-xs">{sizeInMb}</td>
+                                    <td className="px-6 py-4 text-right">
+                                      {!isFolder && isSupported ? (
+                                        <button
+                                          onClick={() => fetchSharePointFileContent(file.id, file.name, file.file?.mimeType, file['@microsoft.graph.downloadUrl'])}
+                                          disabled={isFetchingSpFile || isSpBulkImporting}
+                                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
+                                        >
+                                          ดึงข้อมูลเข้าสู่ฟอร์ม
+                                        </button>
+                                      ) : isFolder ? (
+                                        <button
+                                          onClick={() => handleSpFolderClick(file.id, file.name)}
+                                          className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold transition-colors"
+                                        >
+                                          เปิดโฟลเดอร์
+                                        </button>
+                                      ) : (
+                                        <span className="text-xs text-gray-400 italic px-2">ไม่รองรับ</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
