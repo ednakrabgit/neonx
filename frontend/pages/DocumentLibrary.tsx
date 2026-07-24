@@ -4,7 +4,7 @@ import {
   Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle2, X, Sparkles,
   Loader2, PlaySquare, Film, Database, Cloud,
   Code, Eye, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  List, ListOrdered, Eraser
+  List, ListOrdered, Eraser, Subscript, Superscript
 } from 'lucide-react';
 import { DocItem } from '../types.ts';
 import { StorageService } from '../services/storageService.ts';
