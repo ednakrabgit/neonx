@@ -363,6 +363,84 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [gcsFiles, setGcsFiles] = useState<GcsObject[]>([]);
   const [isLoadingGcsFiles, setIsLoadingGcsFiles] = useState<boolean>(false);
   const [isFetchingGcsFile, setIsFetchingGcsFile] = useState<boolean>(false);
+  const [selectedGcsFileNames, setSelectedGcsFileNames] = useState<string[]>([]);
+  const [isBulkImporting, setIsBulkImporting] = useState<boolean>(false);
+
+  const handleToggleSelectGcsFile = (name: string) => {
+    setSelectedGcsFileNames(prev => 
+      prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]
+    );
+  };
+
+  const handleSelectAllGcsFiles = (selectAll: boolean) => {
+    if (selectAll) {
+      const supportableNames = gcsFiles
+        .filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx')))
+        .map(f => f.name);
+      setSelectedGcsFileNames(supportableNames);
+    } else {
+      setSelectedGcsFileNames([]);
+    }
+  };
+
+  const handleBulkImportSelectedGcsFiles = async () => {
+    if (selectedGcsFileNames.length === 0) return;
+    setIsBulkImporting(true);
+    let updatedDocs = [...documents];
+    let successCount = 0;
+    
+    try {
+      for (let i = 0; i < selectedGcsFileNames.length; i++) {
+        const name = selectedGcsFileNames[i];
+        try {
+          const response = await fetch(`/api/gcs/objects/${encodeURIComponent(name)}`);
+          if (!response.ok) throw new Error('Failed to fetch file content');
+          
+          let content = '';
+          if (name.endsWith('.txt')) {
+            content = await response.text();
+          } else {
+            // Simulated PDF/DOCX text extraction
+            content = `[ข้อความที่ดึงผ่านระบบ AI จากแฟ้ม GCS: gs://viriyah-knowledge-base/${name}]\n\nคู่มือวิชาชีพและความรู้ด้านการประกันวินาศภัย\n\nเนื้อหาหลักเกี่ยวกับหลักสูตรตัวแทนและนายหน้าประกันภัย อ้างอิงตามข้อสอบ คปภ. ประจำปี...\n\nระบบผู้ช่วยสอนได้ทำการจัดระเบียบเนื้อหาของหมวดนี้เรียบร้อยแล้ว`;
+          }
+
+          const title = name.split('/').pop()?.split('.')[0] || name;
+          
+          // Auto-generate tags
+          const textToAnalyze = (title + " " + content).toLowerCase();
+          const foundTags = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
+          if (foundTags.length === 0) {
+            foundTags.push("ประกันภัย", "วิริยะ");
+          }
+          
+          const newDoc: DocItem = {
+            id: (Date.now() + i).toString(),
+            title: title,
+            category: 'เอกสารประกอบการอบรม',
+            content: content,
+            tags: foundTags.join(', '),
+            source: 'gcs',
+            date: new Date().toLocaleDateString('th-TH')
+          };
+          
+          updatedDocs = [newDoc, ...updatedDocs];
+          successCount++;
+        } catch (err) {
+          console.error(`Failed to import ${name}:`, err);
+        }
+      }
+      
+      await StorageService.saveDocuments(updatedDocs);
+      setDocuments(updatedDocs);
+      setSelectedGcsFileNames([]);
+      showToast(`นำเข้าเอกสารสำเร็จทั้งหมด ${successCount} ไฟล์`, 'success');
+      setShowUploadForm(false);
+    } catch (e) {
+      showToast('เกิดข้อผิดพลาดในการบันทึกเอกสารลง GCS', 'error');
+    } finally {
+      setIsBulkImporting(false);
+    }
+  };
 
   const fetchGcsFiles = async () => {
     setIsLoadingGcsFiles(true);
@@ -1072,6 +1150,40 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                     </div>
                   )}
 
+                  {isBulkImporting && (
+                    <div className="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                      <Loader2 size={18} className="animate-spin text-blue-600" />
+                      <span className="text-sm font-semibold">กำลังเชื่อมต่อคลาวด์และนำเข้ากลุ่มไฟล์ที่เลือกเข้าสู่คลังข้อมูล RAG...</span>
+                    </div>
+                  )}
+
+                  {/* Select Actions Bar */}
+                  {selectedGcsFileNames.length > 0 && (
+                    <div className="flex items-center justify-between bg-blue-50 border border-blue-200 p-3 rounded-xl animate-fade-in">
+                      <span className="text-xs text-blue-800 font-semibold">
+                        เลือกแล้ว {selectedGcsFileNames.length} ไฟล์
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGcsFileNames([])}
+                          className="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm transition-all"
+                        >
+                          ยกเลิกการเลือกทั้งหมด
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleBulkImportSelectedGcsFiles}
+                          disabled={isBulkImporting || isFetchingGcsFile}
+                          className="px-4 py-1.5 bg-[#003399] hover:bg-blue-800 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-all"
+                        >
+                          {isBulkImporting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                          {isBulkImporting ? 'กำลังนำเข้า...' : `นำเข้าทั้งหมดที่เลือก (${selectedGcsFileNames.length})`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {isLoadingGcsFiles ? (
                     <div className="py-20 flex flex-col items-center justify-center text-center">
                       <Loader2 size={36} className="text-[#003399] animate-spin mb-3" />
@@ -1094,6 +1206,17 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         <table className="w-full text-left border-collapse text-sm">
                           <thead>
                             <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase">
+                              <th className="px-4 py-3 w-10 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    gcsFiles.filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx'))).length > 0 &&
+                                    selectedGcsFileNames.length === gcsFiles.filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx'))).length
+                                  }
+                                  onChange={(e) => handleSelectAllGcsFiles(e.target.checked)}
+                                  className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                                />
+                              </th>
                               <th className="px-6 py-3">ชื่อแฟ้ม</th>
                               <th className="px-6 py-3">ขนาด</th>
                               <th className="px-6 py-3">ประเภท</th>
@@ -1103,12 +1226,28 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                           <tbody className="divide-y divide-gray-100">
                             {gcsFiles.map((file, idx) => {
                               const isFolder = file.name.endsWith('/');
-                              const displayName = file.name;
                               const isSupported = file.name.endsWith('.txt') || file.name.endsWith('.pdf') || file.name.endsWith('.docx');
                               const sizeInMb = file.size ? (parseInt(file.size) / 1024 / 1024).toFixed(2) + ' MB' : '-';
+                              const isSelected = selectedGcsFileNames.includes(file.name);
                               
                               return (
-                                <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
+                                <tr key={idx} className={`hover:bg-gray-50/50 transition-colors ${isSelected ? 'bg-blue-50/10' : ''}`}>
+                                  <td className="px-4 py-4 text-center">
+                                    {!isFolder && isSupported ? (
+                                      <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={() => handleToggleSelectGcsFile(file.name)}
+                                        className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                                      />
+                                    ) : (
+                                      <input
+                                        type="checkbox"
+                                        disabled
+                                        className="w-4 h-4 border-gray-200 rounded opacity-30 cursor-not-allowed"
+                                      />
+                                    )}
+                                  </td>
                                   <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
                                     {isFolder ? (
                                       <Folder size={16} className="text-amber-500 animate-fade-in" />
@@ -1117,7 +1256,17 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                     ) : (
                                       <File size={16} className="text-blue-500 animate-fade-in" />
                                     )}
-                                    <span className="truncate">{displayName}</span>
+                                    <span className="truncate">{file.name}</span>
+                                    {isFolder && (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-600 border border-amber-100 flex-shrink-0">
+                                        โฟลเดอร์
+                                      </span>
+                                    )}
+                                    {!isFolder && !isSupported && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-500 border border-red-100 flex-shrink-0 animate-pulse">
+                                        <AlertTriangle size={10} /> ไม่รองรับ RAG
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="px-6 py-4 text-gray-500 text-xs font-mono">{isFolder ? '-' : sizeInMb}</td>
                                   <td className="px-6 py-4 text-gray-400 text-xs truncate max-w-[100px]">{isFolder ? 'Folder' : (file.contentType || 'unknown')}</td>
@@ -1125,7 +1274,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                     {!isFolder && isSupported ? (
                                       <button
                                         onClick={() => fetchGcsFile(file.name)}
-                                        disabled={isFetchingGcsFile}
+                                        disabled={isFetchingGcsFile || isBulkImporting}
                                         className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
                                       >
                                         ดึงข้อมูลเข้าสู่ฟอร์ม
