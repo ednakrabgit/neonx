@@ -1,8 +1,27 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Layers, FileText, Plus, CheckCircle2 } from 'lucide-react';
+import { Send, Bot, User, Layers, FileText, Plus, CheckCircle2, ExternalLink } from 'lucide-react';
 import { Message, FAQItem, DocItem } from '../types.ts';
 import { GoogleGenAI } from '@google/genai';
 import { StorageService } from '../services/storageService.ts';
+
+// Extract YouTube video ID and full URL from message text
+function extractYoutubeVideos(text: string) {
+  const regex = /(https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11}))/gi;
+  const videos: { url: string; id: string }[] = [];
+  let match;
+  while ((match = regex.exec(text)) !== null) {
+    if (!videos.some(v => v.id === match[2])) {
+      const startIndex = match.index;
+      let endIndex = startIndex;
+      while (endIndex < text.length && !/\s|\]|\)/.test(text[endIndex])) {
+        endIndex++;
+      }
+      const fullUrl = text.substring(startIndex, endIndex);
+      videos.push({ url: fullUrl, id: match[2] });
+    }
+  }
+  return videos;
+}
 
 interface ChatAssistantProps {
   faqs: FAQItem[];
@@ -468,6 +487,41 @@ ${docContext}
                 <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
                   {formatText(msg.text)}
                 </div>
+                
+                {/* YouTube Video Previews (Embeds) */}
+                {msg.role === 'model' && (() => {
+                  const videos = extractYoutubeVideos(msg.text);
+                  if (videos.length === 0) return null;
+                  return (
+                    <div className="mt-4 space-y-4 max-w-lg">
+                      {videos.map((video, idx) => (
+                        <div key={idx} className="flex flex-col gap-2 bg-gray-50 border border-gray-150 p-2.5 rounded-xl">
+                          <div className="relative aspect-video rounded-lg overflow-hidden shadow-inner bg-black">
+                            <iframe 
+                              src={`https://www.youtube.com/embed/${video.id}`}
+                              title={`YouTube video player ${idx}`}
+                              className="absolute inset-0 w-full h-full border-0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                              allowFullScreen
+                            ></iframe>
+                          </div>
+                          <div className="px-1 pt-1 pb-0.5">
+                            <a 
+                              href={video.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1.5 font-semibold hover:underline"
+                            >
+                              <ExternalLink size={13} />
+                              เปิดดูวิดีโอนี้บน YouTube (หน้าใหม่) ↗
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+
                 <div className={`text-[11px] mt-2 text-right ${msg.role === 'user' ? 'text-blue-200' : 'text-gray-400'}`}>
                   {msg.timestamp.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
                 </div>
