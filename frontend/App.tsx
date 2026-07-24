@@ -109,11 +109,13 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="bg-[#011b4d] text-gray-400 text-xs py-4 px-8 flex justify-between items-center mt-auto">
-        <div className="font-semibold text-white tracking-wider">THE VIRIYAH INSURANCE <span className="text-gray-400 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span></div>
-        <div className="text-right">
-          <p>ระบบนี้พัฒนาขึ้นเพื่อตัวแทน นายหน้า บมจ.วิริยะประกันภัย สำหรับการศึกษาและสนับสนุนคลังความรู้การเรียน</p>
-          <p>© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน). สงวนลิขสิทธิ์ความรู้ทั้งหมดตามประกาศ คปภ.</p>
+      <footer className="bg-[#011b4d] text-gray-400 text-xs py-4 mt-auto">
+        <div className="w-full max-w-[1400px] mx-auto px-4 flex justify-between items-center">
+          <div className="font-semibold text-white tracking-wider">THE VIRIYAH INSURANCE <span className="text-gray-400 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span></div>
+          <div className="text-right">
+            <p>ระบบนี้พัฒนาขึ้นเพื่อตัวแทน นายหน้า บมจ.วิริยะประกันภัย สำหรับการศึกษาและสนับสนุนคลังความรู้การเรียน</p>
+            <p>© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน). สงวนลิขสิทธิ์ความรู้ทั้งหมดตามประกาศ คปภ.</p>
+          </div>
         </div>
       </footer>
 
