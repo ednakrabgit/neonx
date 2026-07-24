@@ -1,0 +1,1009 @@
+import React, { useState, useRef } from 'react';
+import { 
+  Search, Plus, Folder, FileText, UploadCloud, HardDrive, 
+  Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle2, X, Sparkles,
+  Loader2, PlaySquare, Film, Database, Cloud
+} from 'lucide-react';
+import { DocItem } from '../types.ts';
+import { StorageService } from '../services/storageService.ts';
+
+interface DocumentLibraryProps {
+  documents: DocItem[];
+  setDocuments: React.Dispatch<React.SetStateAction<DocItem[]>>;
+  isAdmin: boolean;
+}
+
+const MASTER_TAGS = [
+  "ประกันภัย", "วินาศภัย", "คปภ", "ใบอนุญาต", "ต่ออายุ", "จรรยาบรรณ", "ตัวแทน", "นายหน้า", 
+  "ศูนย์ฝึกอบรม", "อบรม", "สัมมนา", "สอบ", "หลักสูตร", "ศว", "พ.ร.บ", "พรบ", "กรมธรรม์", 
+  "เบี้ยประกัน", "ผู้เอาประกัน", "วิริยะประกันภัย", "วิริยะ", "เคลม", "สินไหม", "คุ้มครอง", 
+  "รถยนต์", "อัคคีภัย", "เบ็ดเตล็ด", "ขนส่ง", "สุขภาพ", "อุบัติเหตุ", "PDPA", "ข้อมูลส่วนบุคคล", 
+  "ฟอกเงิน", "AML", "ทวงถามหนี้", "EV", "รถยนต์ไฟฟ้า"
+];
+
+export default function DocumentLibrary({ documents, setDocuments, isAdmin }: DocumentLibraryProps) {
+  // UI States
+  const [activeUploadTab, setActiveUploadTab] = useState('local');
+  const [showUploadForm, setShowUploadForm] = useState(false);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [docToDelete, setDocToDelete] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{text: string, type: 'success'|'error'} | null>(null);
+
+  // Processing States
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [isGeneratingTags, setIsGeneratingTags] = useState(false);
+  const [isFetchingNews, setIsFetchingNews] = useState(false);
+  const [isUploadingToGCS, setIsUploadingToGCS] = useState(false);
+
+  // News States
+  const [newsKeyword, setNewsKeyword] = useState('');
+
+  // File Upload State
+  const [selectedFile, setSelectedFile] = useState<globalThis.File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Filter States
+  const [searchTerm, setSearchTerm] = useState('');
+  const [activeCategory, setActiveCategory] = useState('ดูทั้งหมด');
+
+  // Form State
+  const initialFormState = { title: '', category: 'เอกสารประกอบการอบรม', content: '', tags: '', youtubeUrl: '', videoUrl: '' };
+  const [formData, setFormData] = useState(initialFormState);
+
+  // --- Logic ---
+
+  const categories = ['ดูทั้งหมด', 'ข้อมูล คปภ', 'กฎระเบียบและวิธีการปฏิบัติของศูนย์ฝึกฯ', 'เอกสารประกอบการอบรม', 'อื่นๆ'];
+
+  const filteredDocs = documents.filter(doc => {
+    const matchesSearch = doc.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                          doc.tags.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCategory = activeCategory === 'ดูทั้งหมด' || doc.category === activeCategory;
+    return matchesSearch && matchesCategory;
+  });
+
+  const handleSelectDoc = (id: string) => {
+    setSelectedDocId(id);
+    setShowUploadForm(false);
+    setIsEditing(false);
+    setSelectedFile(null);
+  };
+
+  const handleCreateNew = () => {
+    setSelectedDocId(null);
+    setIsEditing(false);
+    setFormData(initialFormState);
+    setSelectedFile(null);
+    setShowUploadForm(true);
+    setActiveUploadTab('local');
+  };
+
+  const handleEdit = () => {
+    const doc = documents.find(d => d.id === selectedDocId);
+    if (doc) {
+      setFormData({
+        title: doc.title,
+        category: doc.category,
+        content: doc.content,
+        tags: doc.tags,
+        youtubeUrl: doc.youtubeUrl || '',
+        videoUrl: doc.videoUrl || ''
+      });
+      setIsEditing(true);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!formData.title) {
+      showToast('กรุณาระบุชื่อเอกสาร', 'error');
+      return;
+    }
+
+    setIsUploadingToGCS(true);
+    let updatedDocs: DocItem[];
+
+    if (isEditing && selectedDocId) {
+      // Update
+      updatedDocs = documents.map(d => 
+        d.id === selectedDocId ? { ...d, ...formData } : d
+      );
+    } else {
+      // Create
+      const newDoc: DocItem = {
+        id: Date.now().toString(),
+        ...formData,
+        source: activeUploadTab,
+        date: new Date().toLocaleDateString('th-TH')
+      };
+      updatedDocs = [newDoc, ...documents];
+    }
+
+    try {
+      // Save to GCS
+      await StorageService.saveDocuments(updatedDocs);
+      
+      // Update local state
+      setDocuments(updatedDocs);
+      setIsEditing(false);
+      setShowUploadForm(false);
+      setSelectedDocId(isEditing ? selectedDocId : updatedDocs[0].id);
+      setSelectedFile(null);
+      showToast(isEditing ? 'อัปเดตและบันทึกลง GCS สำเร็จ' : 'นำเข้าและบันทึกลง GCS สำเร็จ', 'success');
+    } catch (error) {
+      showToast('เกิดข้อผิดพลาดในการบันทึกลง GCS', 'error');
+    } finally {
+      setIsUploadingToGCS(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (docToDelete) {
+      setIsUploadingToGCS(true);
+      const updatedDocs = documents.filter(d => d.id !== docToDelete);
+      
+      try {
+        await StorageService.saveDocuments(updatedDocs);
+        setDocuments(updatedDocs);
+        if (selectedDocId === docToDelete) setSelectedDocId(null);
+        setDocToDelete(null);
+        showToast('ลบเอกสารออกจาก GCS สำเร็จ', 'success');
+      } catch (error) {
+        showToast('เกิดข้อผิดพลาดในการลบข้อมูล', 'error');
+      } finally {
+        setIsUploadingToGCS(false);
+      }
+    }
+  };
+
+  const showToast = (text: string, type: 'success'|'error') => {
+    setToastMsg({ text, type });
+    setTimeout(() => setToastMsg(null), 3000);
+  };
+
+  // --- File Extraction & Tag Generation Logic ---
+
+  const extractTextFromFile = async (file: globalThis.File): Promise<string> => {
+    return new Promise((resolve) => {
+      if (file.name.endsWith('.txt')) {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target?.result as string);
+        reader.readAsText(file);
+      } else {
+        // Simulate OCR / PDF Extraction delay for non-txt files
+        setTimeout(() => {
+          resolve(`[จำลองการดึงข้อความจากไฟล์ ${file.name}]\n\nการประกันภัยรถยนต์ภาคบังคับ (พ.ร.บ.)\nให้ความคุ้มครองผู้ประสบภัยจากรถทุกคน ไม่ว่าจะเป็นผู้ขับขี่ ผู้โดยสาร หรือคนเดินถนน ที่ได้รับบาดเจ็บหรือเสียชีวิตจากอุบัติเหตุทางรถยนต์ โดยมีวงเงินคุ้มครองเบื้องต้น 30,000 บาท สำหรับค่ารักษาพยาบาล และ 35,000 บาท กรณีเสียชีวิต\n\nนอกจากนี้ยังมีเรื่องของจรรยาบรรณนายหน้าประกันภัย ที่ต้องมีความซื่อสัตย์สุจริตต่อผู้เอาประกันภัย...`);
+        }, 1500);
+      }
+    });
+  };
+
+  const processFile = async (file: globalThis.File) => {
+    setSelectedFile(file);
+    setIsExtracting(true);
+    
+    const title = file.name.split('.')[0];
+    const extractedText = await extractTextFromFile(file);
+    
+    setFormData(prev => ({ 
+      ...prev, 
+      title: prev.title || title,
+      content: extractedText
+    }));
+    
+    setIsExtracting(false);
+    showToast('ดึงข้อความจากไฟล์สำเร็จ', 'success');
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      await processFile(e.target.files[0]);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      await processFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+  };
+
+  const handleGenerateTags = async () => {
+    setIsGeneratingTags(true);
+    
+    // Simulate AI processing delay
+    await new Promise(resolve => setTimeout(resolve, 800));
+
+    const textToAnalyze = (formData.title + " " + formData.content).toLowerCase();
+    const foundTags = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
+
+    // If no tags found, provide some defaults based on category
+    if (foundTags.length === 0) {
+      foundTags.push("ประกันภัย", "วิริยะ");
+    }
+
+    setFormData(prev => ({ ...prev, tags: foundTags.join(', ') }));
+    setIsGeneratingTags(false);
+    showToast('สร้างแท็กอัตโนมัติสำเร็จ', 'success');
+  };
+
+  // --- Real Google News Logic ---
+  const handleNewsFetch = async () => {
+    if (!newsKeyword) {
+      showToast('กรุณาระบุ Keyword ที่ต้องการค้นหา', 'error');
+      return;
+    }
+
+    setIsFetchingNews(true);
+
+    try {
+      // Call local backend proxy
+      const apiUrl = `/api/google-news?q=${encodeURIComponent(newsKeyword)}`;
+      const response = await fetch(apiUrl);
+      if (!response.ok) {
+        throw new Error('Failed to fetch from news proxy');
+      }
+      const xmlText = await response.text();
+
+      // Parse XML RSS response
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+      const items = xmlDoc.getElementsByTagName("item");
+
+      if (items && items.length > 0) {
+        const topNews = Array.from(items).slice(0, 5); // Get top 5 news
+        
+        let newsContent = `[ข่าวสารจาก Google News: ${newsKeyword}]\n\n`;
+        topNews.forEach((item: any, index: number) => {
+          const title = item.getElementsByTagName("title")[0]?.textContent || "";
+          const link = item.getElementsByTagName("link")[0]?.textContent || "";
+          const pubDate = item.getElementsByTagName("pubDate")[0]?.textContent || "";
+          
+          let formattedDate = pubDate;
+          try {
+            if (pubDate) {
+              formattedDate = new Date(pubDate).toLocaleDateString('th-TH');
+            }
+          } catch (e) {
+            // fallback if date format is unexpected
+          }
+          
+          newsContent += `${index + 1}. ${title}\n   วันที่: ${formattedDate}\n   ลิงก์: ${link}\n\n`;
+        });
+
+        setActiveUploadTab('local');
+        setFormData(prev => ({
+          ...prev,
+          title: `ข่าวสาร: ${newsKeyword}`,
+          category: 'อื่นๆ',
+          content: newsContent
+        }));
+        showToast('ดึงข่าวสารจาก Google News สำเร็จ', 'success');
+      } else {
+        showToast('ไม่พบข่าวสารที่เกี่ยวข้องกับ Keyword นี้', 'error');
+      }
+    } catch (error) {
+      console.error("Error fetching news:", error);
+      showToast('เกิดข้อผิดพลาดในการดึงข่าวสาร', 'error');
+    } finally {
+      setIsFetchingNews(false);
+    }
+  };
+
+  const selectedDoc = documents.find(d => d.id === selectedDocId);
+
+  // --- Render Helpers ---
+
+  const uploadTabs = [
+    { id: 'local', label: 'ฝากไฟล์ในเครื่อง / คีย์เอง', icon: HardDrive },
+    { id: 'youtube', label: 'YouTube', icon: PlaySquare },
+    { id: 'video', label: 'Video Clip', icon: Film },
+    { id: 'rss', label: 'RSS', icon: Rss },
+    { id: 'news', label: 'Google News', icon: Globe },
+  ];
+
+  return (
+    <div className="flex-1 flex gap-4 h-full relative overflow-hidden">
+      
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className={`absolute top-4 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-lg text-white animate-fade-in-down ${
+          toastMsg.type === 'success' ? 'bg-emerald-500' : 'bg-red-500'
+        }`}>
+          {toastMsg.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+          <span className="text-sm font-medium">{toastMsg.text}</span>
+        </div>
+      )}
+
+      {/* Left Sidebar - Folders & List */}
+      <div className="w-80 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden flex-shrink-0">
+        <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+          <h3 className="font-semibold text-gray-800">คลังเอกสาร ({documents.length})</h3>
+          {isAdmin && (
+            <button 
+              onClick={handleCreateNew}
+              className="text-[#003399] text-sm font-medium flex items-center gap-1 hover:underline"
+            >
+              <Plus size={14} /> นำเข้าเอกสาร
+            </button>
+          )}
+        </div>
+        
+        <div className="p-4 border-b border-gray-100">
+          <div className="relative mb-3">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+            <input 
+              type="text" 
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="ค้นหาชื่อ แฟ้ม ทฤษฎี หรือหัวข้อ..." 
+              className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map(cat => (
+              <span 
+                key={cat}
+                onClick={() => setActiveCategory(cat)}
+                className={`px-3 py-1 text-[11px] rounded-full cursor-pointer transition-colors border ${
+                  activeCategory === cat 
+                    ? 'bg-[#003399] text-white border-[#003399]' 
+                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                {cat}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {filteredDocs.length > 0 ? (
+            <div className="divide-y divide-gray-100">
+              {filteredDocs.map(doc => (
+                <div 
+                  key={doc.id}
+                  onClick={() => handleSelectDoc(doc.id)}
+                  className={`p-4 cursor-pointer transition-colors group relative ${
+                    selectedDocId === doc.id ? 'bg-blue-50/50 border-l-4 border-[#003399]' : 'hover:bg-gray-50 border-l-4 border-transparent'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <FileText size={16} className={`mt-0.5 flex-shrink-0 ${selectedDocId === doc.id ? 'text-[#003399]' : 'text-gray-400'}`} />
+                    <div className="flex-1 min-w-0">
+                      <h4 className={`text-sm font-medium truncate ${selectedDocId === doc.id ? 'text-[#003399]' : 'text-gray-800'}`}>
+                        {doc.title}
+                      </h4>
+                      <p className="text-[11px] text-gray-500 mt-1 truncate">{doc.category}</p>
+                      <div className="flex items-center justify-between mt-2">
+                        <span className="text-[10px] text-gray-400">{doc.date}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 rounded text-gray-500 uppercase">{doc.source}</span>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {/* Quick Delete Button on Hover */}
+                  {isAdmin && (
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); setDocToDelete(doc.id); }}
+                      className="absolute top-3 right-3 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded opacity-0 group-hover:opacity-100 transition-all"
+                      title="ลบเอกสาร"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+              <Folder size={32} className="text-gray-200 mb-2" />
+              <p className="text-sm text-gray-400">ไม่พบแฟ้มผลลัพธ์ดังกล่าว</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Right Content Area */}
+      <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden">
+        
+        {/* --- UPLOAD / CREATE FORM --- */}
+        {showUploadForm ? (
+          <div className="flex flex-col h-full">
+            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+              <div className="flex items-center gap-2 text-[#003399] font-semibold">
+                <Database size={18} />
+                อัพโหลดและนำเข้ารูปแบบการเรียนการอบรม
+              </div>
+              <button onClick={() => setShowUploadForm(false)} className="text-sm text-gray-500 hover:text-gray-800 flex items-center gap-1">
+                <X size={16} /> ปิดฟอร์ม
+              </button>
+            </div>
+
+            {/* Upload Tabs - Wrapped */}
+            <div className="px-6 py-4 border-b border-gray-100">
+              <div className="flex flex-wrap gap-x-8 gap-y-4">
+                {uploadTabs.map(tab => {
+                  const Icon = tab.icon;
+                  const isActive = activeUploadTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveUploadTab(tab.id)}
+                      className={`flex items-center gap-2 pb-1 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                        isActive 
+                          ? 'border-[#003399] text-[#003399]' 
+                          : 'border-transparent text-gray-500 hover:text-gray-700'
+                      }`}
+                    >
+                      <Icon size={16} className={isActive ? 'text-[#003399]' : 'text-gray-400'} />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Upload Content Area */}
+            <div className="flex-1 p-6 overflow-y-auto bg-gray-50/30">
+              
+              {/* LOCAL UPLOAD */}
+              {activeUploadTab === 'local' && (
+                <div className="space-y-6 max-w-3xl mx-auto animate-fade-in">
+                  
+                  {/* Drag and Drop Zone */}
+                  <div 
+                    className={`border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center transition-colors relative ${
+                      selectedFile ? 'border-emerald-200 bg-emerald-50/30' : 'border-blue-200 bg-blue-50/50 hover:bg-blue-50 cursor-pointer'
+                    } ${isExtracting ? 'opacity-70 pointer-events-none' : ''}`}
+                    onClick={() => !selectedFile && !isExtracting && fileInputRef.current?.click()}
+                    onDrop={handleDrop}
+                    onDragOver={handleDragOver}
+                  >
+                    <input 
+                      type="file" 
+                      ref={fileInputRef} 
+                      onChange={handleFileChange} 
+                      className="hidden" 
+                      accept=".pdf,.txt,.docx"
+                    />
+                    
+                    {isExtracting ? (
+                      <div className="flex flex-col items-center text-center animate-fade-in">
+                        <Loader2 size={40} className="text-[#003399] mb-3 animate-spin" />
+                        <p className="text-[#003399] font-medium mb-1">กำลังอ่านและดึงข้อความจากไฟล์...</p>
+                        <p className="text-xs text-gray-500">กรุณารอสักครู่ ระบบกำลังประมวลผลเนื้อหา</p>
+                      </div>
+                    ) : selectedFile ? (
+                      <div className="flex flex-col items-center text-center animate-fade-in">
+                        <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-3">
+                          <FileText size={24} />
+                        </div>
+                        <p className="text-sm font-medium text-gray-800 mb-1">{selectedFile.name}</p>
+                        <p className="text-xs text-gray-500 mb-4">{(selectedFile.size / 1024 / 1024).toFixed(2)} MB</p>
+                        <button 
+                          onClick={(e) => { 
+                            e.stopPropagation(); 
+                            setSelectedFile(null); 
+                            setFormData(prev => ({...prev, content: ''}));
+                            if(fileInputRef.current) fileInputRef.current.value = ''; 
+                          }}
+                          className="px-4 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-50 flex items-center gap-1 shadow-sm"
+                        >
+                          <X size={14} /> ยกเลิกการเลือกไฟล์
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <UploadCloud size={40} className="text-[#003399] mb-3" />
+                        <p className="text-[#003399] font-medium mb-1">คลิกเพื่อเลือกไฟล์หนังสือ หรือลากไฟล์มาวางตรงนี้</p>
+                        <p className="text-xs text-gray-400">รองรับไฟล์ PDF, TXT, DOCX ได้สูงสุด 10MB</p>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">หัวข้อสื่อความรู้ / ชื่อหนังสือ <span className="text-red-500">*</span></label>
+                      <input 
+                        type="text" 
+                        value={formData.title}
+                        onChange={e => setFormData({...formData, title: e.target.value})}
+                        placeholder="เช่น หลักการประกันวินาศภัย บทที่ 3" 
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">หมวดวิชาชีพ</label>
+                      <select 
+                        value={formData.category}
+                        onChange={e => setFormData({...formData, category: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      >
+                        {categories.filter(c => c !== 'ดูทั้งหมด').map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">เนื้อหาทั้งหมด (เพื่อส่งเสริม RAG และตอบคำถาม)</label>
+                    <textarea 
+                      rows={6} 
+                      value={formData.content}
+                      onChange={e => setFormData({...formData, content: e.target.value})}
+                      placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้ หรืออัปโหลดไฟล์ด้านบนเพื่อดึงข้อความอัตโนมัติ..." 
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
+                    ></textarea>
+                    <p className="text-[11px] text-gray-400 mt-1">รองรับการใช้ HTML Tag เช่น &lt;b&gt;, &lt;br/&gt;, &lt;a&gt;</p>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="block text-sm font-medium text-gray-700">แท็กแยกวิชา (คั่นด้วยจุลภาค ",")</label>
+                      <button 
+                        type="button" 
+                        onClick={handleGenerateTags} 
+                        disabled={isGeneratingTags || (!formData.title && !formData.content)}
+                        className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {isGeneratingTags ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                        {isGeneratingTags ? 'กำลังวิเคราะห์...' : 'สร้างแท็กอัตโนมัติ'}
+                      </button>
+                    </div>
+                    <input 
+                      type="text" 
+                      value={formData.tags}
+                      onChange={e => setFormData({...formData, tags: e.target.value})}
+                      placeholder="พ.ร.บ., คู่มือวิริยะ, คะแนนสอบ" 
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-4">
+                    <button onClick={() => setShowUploadForm(false)} className="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50">ยกเลิก</button>
+                    <button 
+                      onClick={handleSave} 
+                      disabled={isUploadingToGCS}
+                      className="px-6 py-2 bg-[#003399] text-white rounded-lg text-sm font-medium hover:bg-blue-800 disabled:opacity-50 flex items-center gap-2"
+                    >
+                      {isUploadingToGCS && <Loader2 size={16} className="animate-spin" />}
+                      {isUploadingToGCS ? 'กำลังบันทึกลง GCS...' : 'ยืนยันเพื่อบันทึกแฟ้มดิบ'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* YOUTUBE UPLOAD */}
+              {activeUploadTab === 'youtube' && (
+                <div className="space-y-6 max-w-3xl mx-auto animate-fade-in">
+                  <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <PlaySquare size={32} className="text-red-500" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-gray-800 mb-2 text-center">เพิ่มสื่อการเรียนรู้จาก YouTube</h3>
+                  
+                  <div className="grid grid-cols-1 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">ลิงก์ YouTube URL <span className="text-red-500">*</span></label>
+                      <input 
+                        type="text" 
+                        value={formData.youtubeUrl || ''}
+                        onChange={e => setFormData({...formData, youtubeUrl: e.target.value})}
+                        placeholder="https://www.youtube.com/watch?v=..." 
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-red-500/20 focus:border-red-500" 
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">หัวข้อสื่อความรู้ <span className="text-red-500">*</span></label>
+                        <input 
+                          type="text" 
+                          value={formData.title}
+                          onChange={e => setFormData({...formData, title: e.target.value})}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">หมวดวิชาชีพ</label>
+                        <select 
+                          value={formData.category}
+                          onChange={e => setFormData({...formData, category: e.target.value})}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        >
+                          {categories.filter(c => c !== 'ดูทั้งหมด').map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">รายละเอียดเนื้อหา (เพื่อส่งเสริม RAG)</label>
+                      <textarea 
+                        rows={4} 
+                        value={formData.content}
+                        onChange={e => setFormData({...formData, content: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
+                      ></textarea>
+                    </div>
+                    <div>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="block text-sm font-medium text-gray-700">แท็กแยกวิชา (คั่นด้วยจุลภาค ",")</label>
+                        <button 
+                          type="button" 
+                          onClick={handleGenerateTags} 
+                          disabled={isGeneratingTags || (!formData.title && !formData.content)}
+                          className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingTags ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                          {isGeneratingTags ? 'กำลังวิเคราะห์...' : 'สร้างแท็กอัตโนมัติ'}
+                        </button>
+                      </div>
+                      <input 
+                        type="text" 
+                        value={formData.tags}
+                        onChange={e => setFormData({...formData, tags: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-3 pt-4">
+                    <button onClick={() => setShowUploadForm(false)} className="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50">ยกเลิก</button>
+                    <button 
+                      onClick={handleSave} 
+                      disabled={isUploadingToGCS}
+                      className="px-6 py-2 bg-[#003399] text-white rounded-lg text-sm font-medium hover:bg-blue-800 disabled:opacity-50 flex items-center gap-2"
+                    >
+                      {isUploadingToGCS && <Loader2 size={16} className="animate-spin" />}
+                      {isUploadingToGCS ? 'กำลังบันทึกลง GCS...' : 'บันทึกข้อมูล'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* VIDEO CLIP UPLOAD */}
+              {activeUploadTab === 'video' && (
+                <div className="space-y-6 max-w-3xl mx-auto animate-fade-in">
+                  <div className="w-16 h-16 bg-indigo-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <Film size={32} className="text-indigo-500" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-gray-800 mb-2 text-center">เพิ่มสื่อการเรียนรู้จาก Video Clip</h3>
+                  
+                  <div className="grid grid-cols-1 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">ลิงก์ Video URL (MP4) <span className="text-red-500">*</span></label>
+                      <input 
+                        type="text" 
+                        value={formData.videoUrl || ''}
+                        onChange={e => setFormData({...formData, videoUrl: e.target.value})}
+                        placeholder="https://example.com/video.mp4" 
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500" 
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">หัวข้อสื่อความรู้ <span className="text-red-500">*</span></label>
+                        <input 
+                          type="text" 
+                          value={formData.title}
+                          onChange={e => setFormData({...formData, title: e.target.value})}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">หมวดวิชาชีพ</label>
+                        <select 
+                          value={formData.category}
+                          onChange={e => setFormData({...formData, category: e.target.value})}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        >
+                          {categories.filter(c => c !== 'ดูทั้งหมด').map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">รายละเอียดเนื้อหา (เพื่อส่งเสริม RAG)</label>
+                      <textarea 
+                        rows={4} 
+                        value={formData.content}
+                        onChange={e => setFormData({...formData, content: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
+                      ></textarea>
+                    </div>
+                    <div>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="block text-sm font-medium text-gray-700">แท็กแยกวิชา (คั่นด้วยจุลภาค ",")</label>
+                        <button 
+                          type="button" 
+                          onClick={handleGenerateTags} 
+                          disabled={isGeneratingTags || (!formData.title && !formData.content)}
+                          className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingTags ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                          {isGeneratingTags ? 'กำลังวิเคราะห์...' : 'สร้างแท็กอัตโนมัติ'}
+                        </button>
+                      </div>
+                      <input 
+                        type="text" 
+                        value={formData.tags}
+                        onChange={e => setFormData({...formData, tags: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-3 pt-4">
+                    <button onClick={() => setShowUploadForm(false)} className="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50">ยกเลิก</button>
+                    <button 
+                      onClick={handleSave} 
+                      disabled={isUploadingToGCS}
+                      className="px-6 py-2 bg-[#003399] text-white rounded-lg text-sm font-medium hover:bg-blue-800 disabled:opacity-50 flex items-center gap-2"
+                    >
+                      {isUploadingToGCS && <Loader2 size={16} className="animate-spin" />}
+                      {isUploadingToGCS ? 'กำลังบันทึกลง GCS...' : 'บันทึกข้อมูล'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* RSS */}
+              {activeUploadTab === 'rss' && (
+                <div className="max-w-2xl mx-auto text-center py-10 animate-fade-in">
+                  <div className="w-16 h-16 bg-orange-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <Rss size={32} className="text-orange-500" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-gray-800 mb-2">ดึงข้อมูลผ่าน RSS Feed</h3>
+                  <p className="text-sm text-gray-500 mb-8">ระบุ URL ของ RSS Feed เพื่อดึงข่าวสารหรือบทความ</p>
+                  
+                  <div className="max-w-md mx-auto flex gap-2">
+                    <input type="text" placeholder="https://news.example.com/rss" className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500" />
+                    <button onClick={() => handleMockExternalSync('RSS Feed')} className="px-6 py-2.5 bg-orange-400 text-white rounded-lg text-sm font-medium hover:bg-orange-500 transition-colors">
+                      ดึงข้อมูลจาก RSS Feed
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* GOOGLE NEWS */}
+              {activeUploadTab === 'news' && (
+                <div className="max-w-2xl mx-auto text-center py-10 animate-fade-in">
+                  <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <Search size={32} className="text-blue-500" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-gray-800 mb-2">ดึงข้อมูลจาก Google News</h3>
+                  <p className="text-sm text-gray-500 mb-8">กำหนด Keyword ที่ต้องการค้นหาเพื่อดึงข่าวจาก Google News</p>
+                  
+                  <div className="max-w-md mx-auto flex gap-2">
+                    <input 
+                      type="text" 
+                      value={newsKeyword}
+                      onChange={(e) => setNewsKeyword(e.target.value)}
+                      placeholder="เช่น อุบัติเหตุรถยนต์" 
+                      className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                    />
+                    <button 
+                      onClick={handleNewsFetch} 
+                      disabled={isFetchingNews}
+                      className="px-6 py-2.5 bg-blue-400 text-white rounded-lg text-sm font-medium hover:bg-blue-500 transition-colors disabled:opacity-50 flex items-center gap-2"
+                    >
+                      {isFetchingNews && <Loader2 size={16} className="animate-spin" />}
+                      ค้นหาและดึงข่าว
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            </div>
+          </div>
+        ) : 
+        
+        /* --- VIEW / EDIT MODE --- */
+        selectedDoc ? (
+          <div className="flex flex-col h-full animate-fade-in">
+            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+              <div className="flex items-center gap-2 text-[#003399] font-semibold">
+                <FileText size={18} />
+                รายละเอียดเอกสาร
+              </div>
+              <div className="flex gap-2">
+                {isAdmin && (
+                  <>
+                    {!isEditing ? (
+                      <>
+                        <button onClick={handleEdit} className="px-4 py-1.5 bg-white border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 flex items-center gap-1">
+                          <Edit size={14} /> แก้ไข
+                        </button>
+                        <button onClick={() => setDocToDelete(selectedDoc.id)} className="px-4 py-1.5 bg-red-50 text-red-600 border border-red-100 rounded-lg text-sm font-medium hover:bg-red-100 flex items-center gap-1">
+                          <Trash2 size={14} /> ลบ
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => setIsEditing(false)} className="px-4 py-1.5 bg-white border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50">
+                          ยกเลิก
+                        </button>
+                        <button 
+                          onClick={handleSave} 
+                          disabled={isUploadingToGCS}
+                          className="px-4 py-1.5 bg-[#003399] text-white rounded-lg text-sm font-medium hover:bg-blue-800 disabled:opacity-50 flex items-center gap-2"
+                        >
+                          {isUploadingToGCS && <Loader2 size={14} className="animate-spin" />}
+                          บันทึกการแก้ไข
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 p-8 overflow-y-auto bg-white">
+              {isEditing ? (
+                <div className="space-y-6 max-w-3xl mx-auto">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">หัวข้อสื่อความรู้ / ชื่อหนังสือ <span className="text-red-500">*</span></label>
+                      <input 
+                        type="text" 
+                        value={formData.title}
+                        onChange={e => setFormData({...formData, title: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">หมวดวิชาชีพ</label>
+                      <select 
+                        value={formData.category}
+                        onChange={e => setFormData({...formData, category: e.target.value})}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      >
+                        {categories.filter(c => c !== 'ดูทั้งหมด').map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">เนื้อหาทั้งหมด</label>
+                    <textarea 
+                      rows={10} 
+                      value={formData.content}
+                      onChange={e => setFormData({...formData, content: e.target.value})}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
+                    ></textarea>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="block text-sm font-medium text-gray-700">แท็กแยกวิชา (คั่นด้วยจุลภาค ",")</label>
+                      <button 
+                        type="button" 
+                        onClick={handleGenerateTags} 
+                        disabled={isGeneratingTags || (!formData.title && !formData.content)}
+                        className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {isGeneratingTags ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                        {isGeneratingTags ? 'กำลังวิเคราะห์...' : 'สร้างแท็กอัตโนมัติ'}
+                      </button>
+                    </div>
+                    <input 
+                      type="text" 
+                      value={formData.tags}
+                      onChange={e => setFormData({...formData, tags: e.target.value})}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="max-w-3xl mx-auto">
+                  <div className="mb-6">
+                    <h2 className="text-2xl font-bold text-gray-800 mb-2">{selectedDoc.title}</h2>
+                    <div className="flex items-center gap-4 text-sm text-gray-500">
+                      <span className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-md font-medium">{selectedDoc.category}</span>
+                      <span>นำเข้าเมื่อ: {selectedDoc.date}</span>
+                      <span className="uppercase bg-gray-100 px-2 py-0.5 rounded text-xs">Source: {selectedDoc.source}</span>
+                    </div>
+                  </div>
+                  
+                  <div className="prose max-w-none text-gray-700 mb-8 whitespace-pre-wrap">
+                    {selectedDoc.content || <span className="text-gray-400 italic">ไม่มีเนื้อหา</span>}
+                  </div>
+
+                  {selectedDoc.youtubeUrl && (
+                    <div className="mb-4">
+                      <a href={selectedDoc.youtubeUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline flex items-center gap-2">
+                        <PlaySquare size={16} className="text-red-500" /> ดูวิดีโอ YouTube
+                      </a>
+                    </div>
+                  )}
+
+                  {selectedDoc.videoUrl && (
+                    <div className="mb-4">
+                      <a href={selectedDoc.videoUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline flex items-center gap-2">
+                        <Film size={16} className="text-indigo-500" /> ดูวิดีโอคลิป
+                      </a>
+                    </div>
+                  )}
+
+                  {selectedDoc.tags && (
+                    <div className="pt-6 border-t border-gray-100">
+                      <h4 className="text-sm font-medium text-gray-700 mb-2">แท็กที่เกี่ยวข้อง:</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedDoc.tags.split(',').map((tag, idx) => (
+                          <span key={idx} className="px-3 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">
+                            {tag.trim()}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : 
+        
+        /* --- EMPTY STATE --- */
+        (
+          <div className="flex-1 flex flex-col items-center justify-center p-12 bg-gray-50/30">
+            <File size={48} className="text-gray-300 mb-4" />
+            <h3 className="text-sm font-semibold text-gray-800 mb-1">กรุณาเลือกแฟ้มวิชาเสริมด้านซ้าย</h3>
+            <p className="text-xs text-gray-500 text-center max-w-sm">
+              เพื่อเรียกเปิดดูเนื้องานกฎเกณฑ์ รายละเอียดข้อสอบ คปภ. หรือสามารถเลือกกด "นำเข้าเอกสาร" เพื่อสร้างคลังความรู้อัจฉริยะเพิ่มเติมได้เลยค่ะ
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      {docToDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm border border-gray-200">
+            <div className="flex items-center gap-3 mb-4 text-red-600">
+              <AlertTriangle size={24} />
+              <h3 className="text-lg font-bold">ยืนยันการลบ</h3>
+            </div>
+            <p className="text-sm text-gray-600 mb-6">คุณต้องการลบเอกสารนี้ออกจากคลังความรู้ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้</p>
+            <div className="flex justify-end gap-3">
+              <button 
+                onClick={() => setDocToDelete(null)} 
+                className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium transition-colors"
+              >
+                ยกเลิก
+              </button>
+              <button 
+                onClick={confirmDelete} 
+                disabled={isUploadingToGCS}
+                className="px-4 py-2 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors disabled:opacity-50 flex items-center gap-2"
+              >
+                {isUploadingToGCS && <Loader2 size={14} className="animate-spin" />}
+                ลบข้อมูล
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style dangerouslySetInnerHTML={{__html: `
+        .hide-scrollbar::-webkit-scrollbar {
+          display: none;
+        }
+        .hide-scrollbar {
+          -ms-overflow-style: none;
+          scrollbar-width: none;
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        .animate-fade-in {
+          animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeInDown {
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-down {
+          animation: fadeInDown 0.3s ease-out;
+        }
+      `}} />
+    </div>
+  );
+}
