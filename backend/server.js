@@ -160,6 +160,50 @@ function extractParams(patternInfo, url) {
   return params;
 }
 
+function extractJsonObjects(buffer) {
+  const objects = [];
+  let braceCount = 0;
+  let inString = false;
+  let escapeNext = false;
+  let startIndex = -1;
+
+  for (let i = 0; i < buffer.length; i++) {
+    const char = buffer[i];
+
+    if (escapeNext) {
+      escapeNext = false;
+      continue;
+    }
+
+    if (char === '\\') {
+      escapeNext = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+
+    if (!inString) {
+      if (char === '{') {
+        if (braceCount === 0) {
+          startIndex = i;
+        }
+        braceCount++;
+      } else if (char === '}') {
+        braceCount--;
+        if (braceCount === 0 && startIndex !== -1) {
+          const objStr = buffer.substring(startIndex, i + 1);
+          objects.push({ object: objStr, endIndex: i });
+          startIndex = -1;
+        }
+      }
+    }
+  }
+  return objects;
+}
+
 async function getAccessToken(res) {
   try {
     const authClient = await auth.getClient();
@@ -273,7 +317,7 @@ app.post('/api-proxy', async (req, res) => {
       }
 
       const decoder = new TextDecoder();
-      let deltaChunk = '';
+      let streamBuffer = '';
       apiResponse.body.on('data', (encodedChunk) => {
         if (res.writableEnded) return; // Prevent writing after res.end()
 
@@ -282,12 +326,23 @@ app.post('/api-proxy', async (req, res) => {
             res.write(encodedChunk);
           } else {
             const decodedChunk = decoder.decode(encodedChunk, { stream: true });
-            deltaChunk = deltaChunk + decodedChunk;
+            streamBuffer += decodedChunk;
 
-            const {result, inProgress} = apiClient.transformFn(deltaChunk);
-            if (result && !inProgress) {
-              deltaChunk = '';
-              res.write(new TextEncoder().encode(result));
+            const foundObjects = extractJsonObjects(streamBuffer);
+            if (foundObjects.length > 0) {
+              const lastObj = foundObjects[foundObjects.length - 1];
+              // Keep only the unprocessed remainder in the buffer
+              streamBuffer = streamBuffer.substring(lastObj.endIndex + 1);
+
+              for (const item of foundObjects) {
+                try {
+                  const parsedResponse = JSON.parse(item.object);
+                  const transformedResponse = `data: ${JSON.stringify(parsedResponse)}\n\n`;
+                  res.write(new TextEncoder().encode(transformedResponse));
+                } catch (parseError) {
+                  console.error('[Node Proxy] Failed to parse extracted JSON object:', parseError, 'Raw:', item.object);
+                }
+              }
             }
           }
         } catch (error) {
@@ -297,7 +352,7 @@ app.post('/api-proxy', async (req, res) => {
       });
 
       apiResponse.body.on('end', () => {
-        deltaChunk = '';
+        streamBuffer = '';
         console.log(`[Node Proxy] Vertex stream finished and all data processed for ${apiClient.name}`);
         res.end();
       });
