@@ -323,6 +323,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               </p>
             )}
           </div>
+        </div>
       </div>
 
       {/* Right Content Area - Chat History Viewer */}
