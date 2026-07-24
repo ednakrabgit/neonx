@@ -108,7 +108,6 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
 
   const selectedChat = chatHistory.find(c => c.id === selectedChatId);
 
-  return (
   const activeChats = chatHistory.filter(chat => !isOlderThan30Days(chat.date));
   const archivedChats = chatHistory.filter(chat => isOlderThan30Days(chat.date));
 
