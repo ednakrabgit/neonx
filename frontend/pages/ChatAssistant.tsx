@@ -406,7 +406,7 @@ ${docContext}
           systemInstruction: systemInstruction,
           temperature: 0.2,
           topP: 0.9,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 8192,
           tools: [{ googleSearch: {} }], // Enable Google Search Grounding for external knowledge
         }
       });
