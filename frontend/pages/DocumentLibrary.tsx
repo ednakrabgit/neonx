@@ -40,7 +40,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [newsKeyword, setNewsKeyword] = useState('');
 
   // File Upload State
-  const [selectedFile, setSelectedFile] = useState<globalThis.File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<globalThis.File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Filter States
@@ -66,14 +66,14 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     setSelectedDocId(id);
     setShowUploadForm(false);
     setIsEditing(false);
-    setSelectedFile(null);
+    setSelectedFiles([]);
   };
 
   const handleCreateNew = () => {
     setSelectedDocId(null);
     setIsEditing(false);
     setFormData(initialFormState);
-    setSelectedFile(null);
+    setSelectedFiles([]);
     setShowUploadForm(true);
     setActiveUploadTab('local');
   };
@@ -94,6 +94,53 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   };
 
   const handleSave = async () => {
+    if (activeUploadTab === 'local' && selectedFiles.length > 1) {
+      setIsUploadingToGCS(true);
+      try {
+        let updatedDocs = [...documents];
+        
+        for (let i = 0; i < selectedFiles.length; i++) {
+          const file = selectedFiles[i];
+          const title = file.name.split('.')[0];
+          const extractedText = await extractTextFromFile(file);
+          
+          // Auto-generate tags for this specific file
+          const textToAnalyze = (title + " " + extractedText).toLowerCase();
+          const foundTags = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
+          if (foundTags.length === 0) {
+            foundTags.push("ประกันภัย", "วิริยะ");
+          }
+          
+          const formTags = formData.tags ? formData.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
+          const combinedTags = Array.from(new Set([...formTags, ...foundTags])).join(', ');
+
+          const newDoc: DocItem = {
+            id: (Date.now() + i).toString(),
+            title: title,
+            category: formData.category,
+            content: extractedText,
+            tags: combinedTags,
+            source: 'local',
+            date: new Date().toLocaleDateString('th-TH')
+          };
+          updatedDocs = [newDoc, ...updatedDocs];
+        }
+
+        await StorageService.saveDocuments(updatedDocs);
+        setDocuments(updatedDocs);
+        setIsEditing(false);
+        setShowUploadForm(false);
+        setSelectedDocId(updatedDocs[0].id);
+        setSelectedFiles([]);
+        showToast(`นำเข้าเอกสารสำเร็จทั้งหมด ${selectedFiles.length} ไฟล์`, 'success');
+      } catch (error) {
+        showToast('เกิดข้อผิดพลาดในการบันทึกลง GCS', 'error');
+      } finally {
+        setIsUploadingToGCS(false);
+      }
+      return;
+    }
+
     if (!formData.title) {
       showToast('กรุณาระบุชื่อเอกสาร', 'error');
       return;
@@ -127,7 +174,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
       setIsEditing(false);
       setShowUploadForm(false);
       setSelectedDocId(isEditing ? selectedDocId : updatedDocs[0].id);
-      setSelectedFile(null);
+      setSelectedFiles([]);
       showToast(isEditing ? 'อัปเดตและบันทึกลง GCS สำเร็จ' : 'นำเข้าและบันทึกลง GCS สำเร็จ', 'success');
     } catch (error) {
       showToast('เกิดข้อผิดพลาดในการบันทึกลง GCS', 'error');
@@ -177,33 +224,40 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     });
   };
 
-  const processFile = async (file: globalThis.File) => {
-    setSelectedFile(file);
-    setIsExtracting(true);
+  const processFiles = async (files: FileList) => {
+    const fileArray = Array.from(files);
+    setSelectedFiles(fileArray);
     
-    const title = file.name.split('.')[0];
-    const extractedText = await extractTextFromFile(file);
-    
-    setFormData(prev => ({ 
-      ...prev, 
-      title: prev.title || title,
-      content: extractedText
-    }));
-    
-    setIsExtracting(false);
-    showToast('ดึงข้อความจากไฟล์สำเร็จ', 'success');
+    if (fileArray.length === 1) {
+      const file = fileArray[0];
+      setIsExtracting(true);
+      
+      const title = file.name.split('.')[0];
+      const extractedText = await extractTextFromFile(file);
+      
+      setFormData(prev => ({ 
+        ...prev, 
+        title: prev.title || title,
+        content: extractedText
+      }));
+      
+      setIsExtracting(false);
+      showToast('ดึงข้อความจากไฟล์สำเร็จ', 'success');
+    } else {
+      showToast(`เลือกไฟล์สำเร็จทั้งหมด ${fileArray.length} ไฟล์`, 'success');
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      await processFile(e.target.files[0]);
+      await processFiles(e.target.files);
     }
   };
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      await processFile(e.dataTransfer.files[0]);
+      await processFiles(e.dataTransfer.files);
     }
   };
 
@@ -457,9 +511,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                   {/* Drag and Drop Zone */}
                   <div 
                     className={`border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center transition-colors relative ${
-                      selectedFile ? 'border-emerald-200 bg-emerald-50/30' : 'border-blue-200 bg-blue-50/50 hover:bg-blue-50 cursor-pointer'
+                      selectedFiles.length > 0 ? 'border-emerald-200 bg-emerald-50/30' : 'border-blue-200 bg-blue-50/50 hover:bg-blue-50 cursor-pointer'
                     } ${isExtracting ? 'opacity-70 pointer-events-none' : ''}`}
-                    onClick={() => !selectedFile && !isExtracting && fileInputRef.current?.click()}
+                    onClick={() => selectedFiles.length === 0 && !isExtracting && fileInputRef.current?.click()}
                     onDrop={handleDrop}
                     onDragOver={handleDragOver}
                   >
@@ -469,6 +523,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                       onChange={handleFileChange} 
                       className="hidden" 
                       accept=".pdf,.txt,.docx"
+                      multiple
                     />
                     
                     {isExtracting ? (
@@ -477,18 +532,31 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         <p className="text-[#003399] font-medium mb-1">กำลังอ่านและดึงข้อความจากไฟล์...</p>
                         <p className="text-xs text-gray-500">กรุณารอสักครู่ ระบบกำลังประมวลผลเนื้อหา</p>
                       </div>
-                    ) : selectedFile ? (
-                      <div className="flex flex-col items-center text-center animate-fade-in">
+                    ) : selectedFiles.length > 0 ? (
+                      <div className="flex flex-col items-center text-center animate-fade-in w-full max-w-md">
                         <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-3">
                           <FileText size={24} />
                         </div>
-                        <p className="text-sm font-medium text-gray-800 mb-1">{selectedFile.name}</p>
-                        <p className="text-xs text-gray-500 mb-4">{(selectedFile.size / 1024 / 1024).toFixed(2)} MB</p>
+                        {selectedFiles.length === 1 ? (
+                          <>
+                            <p className="text-sm font-medium text-gray-800 mb-1 truncate w-full">{selectedFiles[0].name}</p>
+                            <p className="text-xs text-gray-500 mb-4">{(selectedFiles[0].size / 1024 / 1024).toFixed(2)} MB</p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-sm font-medium text-gray-800 mb-1">เลือกทั้งหมด {selectedFiles.length} ไฟล์</p>
+                            <div className="text-xs text-gray-500 mb-4 max-h-24 overflow-y-auto w-full border border-gray-100 rounded-lg p-2 bg-white text-left space-y-1">
+                              {selectedFiles.map((f, i) => (
+                                <div key={i} className="truncate">{i+1}. {f.name} ({(f.size/1024/1024).toFixed(2)} MB)</div>
+                              ))}
+                            </div>
+                          </>
+                        )}
                         <button 
                           onClick={(e) => { 
                             e.stopPropagation(); 
-                            setSelectedFile(null); 
-                            setFormData(prev => ({...prev, content: ''}));
+                            setSelectedFiles([]); 
+                            setFormData(prev => ({...prev, title: '', content: ''}));
                             if(fileInputRef.current) fileInputRef.current.value = ''; 
                           }}
                           className="px-4 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-50 flex items-center gap-1 shadow-sm"
@@ -499,8 +567,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                     ) : (
                       <>
                         <UploadCloud size={40} className="text-[#003399] mb-3" />
-                        <p className="text-[#003399] font-medium mb-1">คลิกเพื่อเลือกไฟล์หนังสือ หรือลากไฟล์มาวางตรงนี้</p>
-                        <p className="text-xs text-gray-400">รองรับไฟล์ PDF, TXT, DOCX ได้สูงสุด 10MB</p>
+                        <p className="text-[#003399] font-medium mb-1">คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางตรงนี้</p>
+                        <p className="text-xs text-gray-400">รองรับหลายไฟล์พร้อมกัน PDF, TXT, DOCX ได้สูงสุด 10MB</p>
                       </>
                     )}
                   </div>
@@ -510,10 +578,11 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                       <label className="block text-sm font-medium text-gray-700 mb-1">หัวข้อสื่อความรู้ / ชื่อหนังสือ <span className="text-red-500">*</span></label>
                       <input 
                         type="text" 
-                        value={formData.title}
+                        value={selectedFiles.length > 1 ? `(จะบันทึกแยกตามชื่อไฟล์ของ ${selectedFiles.length} ไฟล์โดยอัตโนมัติ)` : formData.title}
                         onChange={e => setFormData({...formData, title: e.target.value})}
-                        placeholder="เช่น หลักการประกันวินาศภัย บทที่ 3" 
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                        disabled={selectedFiles.length > 1}
+                        placeholder={selectedFiles.length > 1 ? "" : "เช่น หลักการประกันวินาศภัย บทที่ 3"} 
+                        className="w-full px-3 py-2 border border-gray-300 disabled:bg-gray-100 disabled:text-gray-500 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
                       />
                     </div>
                     <div>
@@ -532,12 +601,15 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                     <label className="block text-sm font-medium text-gray-700 mb-1">เนื้อหาทั้งหมด (เพื่อส่งเสริม RAG และตอบคำถาม)</label>
                     <textarea 
                       rows={6} 
-                      value={formData.content}
+                      value={selectedFiles.length > 1 ? `(เนื้อหาของแต่ละไฟล์จะถูกนำเข้าและแยกวิเคราะห์และบันทึกอัตโนมัติ)` : formData.content}
                       onChange={e => setFormData({...formData, content: e.target.value})}
-                      placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้ หรืออัปโหลดไฟล์ด้านบนเพื่อดึงข้อความอัตโนมัติ..." 
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
+                      disabled={selectedFiles.length > 1}
+                      placeholder={selectedFiles.length > 1 ? "" : "วางเนื้อหาข้อมูลเชิงลึกตรงนี้ หรืออัปโหลดไฟล์ด้านบนเพื่อดึงข้อความอัตโนมัติ..."} 
+                      className="w-full px-3 py-2 border border-gray-300 disabled:bg-gray-100 disabled:text-gray-500 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
                     ></textarea>
-                    <p className="text-[11px] text-gray-400 mt-1">รองรับการใช้ HTML Tag เช่น &lt;b&gt;, &lt;br/&gt;, &lt;a&gt;</p>
+                    {selectedFiles.length <= 1 && (
+                      <p className="text-[11px] text-gray-400 mt-1">รองรับการใช้ HTML Tag เช่น &lt;b&gt;, &lt;br/&gt;, &lt;a&gt;</p>
+                    )}
                   </div>
 
                   <div>
