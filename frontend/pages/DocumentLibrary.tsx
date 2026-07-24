@@ -4,7 +4,7 @@ import {
   Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle2, X, Sparkles,
   Loader2, PlaySquare, Film, Database, Cloud, FolderOpen,
   Code, Eye, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  List, ListOrdered, Eraser, Subscript, Superscript
+  List, ListOrdered, Eraser, Subscript, Superscript, ChevronLeft
 } from 'lucide-react';
 import { DocItem } from '../types.ts';
 import { StorageService } from '../services/storageService.ts';
@@ -517,6 +517,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [isFetchingDriveFile, setIsFetchingDriveFile] = useState<boolean>(false);
   const [selectedDriveFiles, setSelectedDriveFiles] = useState<string[]>([]);
   const [isDriveBulkImporting, setIsDriveBulkImporting] = useState<boolean>(false);
+  const [currentFolderId, setCurrentFolderId] = useState<string>('root');
+  const [folderHistory, setFolderHistory] = useState<{ id: string; name: string }[]>([]);
 
   // Client configuration
   const [gmailAccount, setGmailAccount] = useState<string>(() => localStorage.getItem('gdrive_gmail') || '');
@@ -584,10 +586,12 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     }
   };
 
-  const fetchDriveFiles = async (token: string) => {
+  const fetchDriveFiles = async (token: string, folderId: string = 'root') => {
     setIsLoadingDrive(true);
+    setCurrentFolderId(folderId);
     try {
-      const url = `https://www.googleapis.com/drive/v3/files?pageSize=50&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime)&q=trashed%3Dfalse`;
+      const queryStr = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+      const url = `https://www.googleapis.com/drive/v3/files?pageSize=100&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime)&q=${queryStr}`;
       const response = await fetch(url, {
         headers: {
           'Authorization': `Bearer ${token}`
@@ -604,6 +608,25 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     } finally {
       setIsLoadingDrive(false);
     }
+  };
+
+  const handleFolderClick = (folderId: string, folderName: string) => {
+    if (!driveToken) return;
+    const nextHistory = [...folderHistory, { id: folderId, name: folderName }];
+    setFolderHistory(nextHistory);
+    setSelectedDriveFiles([]); // Clear selection when changing folder
+    fetchDriveFiles(driveToken, folderId);
+  };
+
+  const handleBackClick = () => {
+    if (!driveToken) return;
+    const nextHistory = [...folderHistory];
+    nextHistory.pop(); // Remove current folder
+    setFolderHistory(nextHistory);
+    setSelectedDriveFiles([]); // Clear selection when changing folder
+    
+    const parentId = nextHistory.length > 0 ? nextHistory[nextHistory.length - 1].id : 'root';
+    fetchDriveFiles(driveToken, parentId);
   };
 
   const fetchDriveFileContent = async (fileId: string, fileName: string, mimeType: string) => {
@@ -1621,6 +1644,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                           onClick={() => {
                             setDriveToken(null);
                             setDriveFiles([]);
+                            setCurrentFolderId('root');
+                            setFolderHistory([]);
                           }}
                           className="px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 rounded-lg text-xs font-semibold shadow-sm transition-all"
                         >
@@ -1641,6 +1666,60 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                           <span className="text-sm font-semibold">กำลังเชื่อมต่อบัญชีและนำเข้าไฟล์จาก Google Drive เข้าสู่คลังข้อมูล RAG...</span>
                         </div>
                       )}
+
+                      {/* Folder Breadcrumbs / Back button */}
+                      <div className="flex items-center gap-2.5 bg-gray-50 border border-gray-200/60 p-3 rounded-xl">
+                        {folderHistory.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={handleBackClick}
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm transition-all flex-shrink-0"
+                          >
+                            <ChevronLeft size={14} /> ย้อนกลับ (Back)
+                          </button>
+                        ) : (
+                          <div className="flex items-center justify-center w-8 h-8 bg-blue-50 text-[#003399] rounded-lg flex-shrink-0">
+                            <FolderOpen size={15} />
+                          </div>
+                        )}
+                        
+                        <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 text-xs text-gray-500 scrollbar-thin">
+                          <span 
+                            onClick={() => {
+                              if (folderHistory.length > 0) {
+                                setFolderHistory([]);
+                                setSelectedDriveFiles([]);
+                                fetchDriveFiles(driveToken!, 'root');
+                              }
+                            }}
+                            className={`font-semibold cursor-pointer transition-colors ${folderHistory.length === 0 ? 'text-blue-600 font-bold' : 'hover:text-blue-600'}`}
+                          >
+                            Google Drive (หน้าแรก)
+                          </span>
+                          
+                          {folderHistory.map((folder, idx) => {
+                            const isLast = idx === folderHistory.length - 1;
+                            return (
+                              <React.Fragment key={folder.id}>
+                                <span className="text-gray-300 font-normal">/</span>
+                                <span
+                                  onClick={() => {
+                                    if (!isLast) {
+                                      const nextHistory = folderHistory.slice(0, idx + 1);
+                                      setFolderHistory(nextHistory);
+                                      setSelectedDriveFiles([]);
+                                      fetchDriveFiles(driveToken!, folder.id);
+                                    }
+                                  }}
+                                  className={`font-semibold transition-colors ${isLast ? 'text-gray-800 font-bold' : 'cursor-pointer hover:text-blue-600'}`}
+                                >
+                                  {folder.name}
+                                </span>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      </div>
 
                       {/* Select Actions Bar */}
                       {selectedDriveFiles.length > 0 && (
@@ -1732,15 +1811,26 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                       </td>
                                       <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
                                         {isFolder ? (
-                                          <Folder size={16} className="text-amber-500 animate-fade-in" />
-                                        ) : isDoc ? (
-                                          <FileText size={16} className="text-blue-600 animate-fade-in" />
-                                        ) : isPdf ? (
-                                          <FileText size={16} className="text-red-500 animate-fade-in" />
+                                          <div 
+                                            onClick={() => handleFolderClick(file.id, file.name)}
+                                            className="flex items-center gap-2.5 cursor-pointer text-blue-600 hover:text-blue-800 hover:underline truncate"
+                                            title="คลิกเพื่อเข้าสู่โฟลเดอร์"
+                                          >
+                                            <Folder size={16} className="text-amber-500 flex-shrink-0 animate-fade-in" />
+                                            <span className="truncate font-semibold">{file.name}</span>
+                                          </div>
                                         ) : (
-                                          <File size={16} className="text-gray-500 animate-fade-in" />
+                                          <>
+                                            {isDoc ? (
+                                              <FileText size={16} className="text-blue-600 flex-shrink-0 animate-fade-in" />
+                                            ) : isPdf ? (
+                                              <FileText size={16} className="text-red-500 flex-shrink-0 animate-fade-in" />
+                                            ) : (
+                                              <File size={16} className="text-gray-500 flex-shrink-0 animate-fade-in" />
+                                            )}
+                                            <span className="truncate">{file.name}</span>
+                                          </>
                                         )}
-                                        <span className="truncate">{file.name}</span>
                                         {isFolder && (
                                           <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-600 border border-amber-100 flex-shrink-0">
                                             โฟลเดอร์
@@ -1767,6 +1857,13 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                             className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
                                           >
                                             ดึงข้อมูลเข้าสู่ฟอร์ม
+                                          </button>
+                                        ) : isFolder ? (
+                                          <button
+                                            onClick={() => handleFolderClick(file.id, file.name)}
+                                            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold transition-colors"
+                                          >
+                                            เปิดโฟลเดอร์
                                           </button>
                                         ) : (
                                           <span className="text-xs text-gray-400 italic px-2">ไม่รองรับ</span>
