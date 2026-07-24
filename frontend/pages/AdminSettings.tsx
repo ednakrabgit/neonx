@@ -1,23 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { Settings, Save, Download, MessageSquare, Trash2, User, Bot, AlertTriangle, Cloud, Archive } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Settings, Save, Download, MessageSquare, Trash2, User, Bot, AlertTriangle, Archive, ToggleLeft, ToggleRight, Paperclip, Send, Image as ImageIcon, FileText, X, Eye, ShieldAlert, CheckCircle } from 'lucide-react';
 import { StorageService } from '../services/storageService.ts';
+import { ChatSession, ChatMessage, Attachment } from '../types.ts';
 
 interface AdminSettingsProps {
   currentPassword?: string;
   onPasswordChange?: (newPass: string) => void;
-}
-
-interface ChatMessage {
-  role: 'user' | 'model';
-  text: string;
-  time: string;
-}
-
-interface ChatSession {
-  id: string;
-  date: string;
-  title: string;
-  messages: ChatMessage[];
 }
 
 const parseThaiDate = (dateStr: string): Date => {
@@ -46,6 +34,8 @@ const isOlderThan30Days = (dateStr: string): boolean => {
   return diffDays > 30;
 };
 
+const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2 MB Limit
+
 export default function AdminSettings({ currentPassword, onPasswordChange }: AdminSettingsProps) {
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
@@ -58,6 +48,12 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const [chatHistory, setChatHistory] = useState<ChatSession[]>([]);
   const [geminiApiKey, setGeminiApiKey] = useState('');
 
+  // Admin Takeover & Input States
+  const [adminInput, setAdminInput] = useState('');
+  const [attachedFile, setAttachedFile] = useState<Attachment | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const chatBottomRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const loadData = async () => {
       const sessions = await StorageService.getChatSessions();
@@ -65,10 +61,32 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     };
     loadData();
 
+    // Listen for storage events (cross-tab sync)
+    const handleStorageChange = async () => {
+      const sessions = await StorageService.getChatSessions();
+      setChatHistory(sessions);
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('iptc_chat_updated', handleStorageChange);
+
+    // 2-second interval polling for cross-device sync
+    const interval = setInterval(handleStorageChange, 2000);
+
     // Load saved API Key
     const savedKey = localStorage.getItem('gDriveApiKey') || '';
     setGeminiApiKey(savedKey);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('iptc_chat_updated', handleStorageChange);
+      clearInterval(interval);
+    };
   }, []);
+
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [selectedChatId, chatHistory]);
 
   const handleUpdatePassword = () => {
     if (oldPass !== currentPassword) {
@@ -84,7 +102,6 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
       setMsg('เปลี่ยนรหัสผ่านสำเร็จ');
       setOldPass('');
       setNewPass('');
-      
       setTimeout(() => setMsg(''), 3000);
     }
   };
@@ -98,7 +115,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const confirmDeleteChat = async () => {
     if (chatToDelete) {
       await StorageService.deleteChatSession(chatToDelete);
-      setChatHistory(chatHistory.filter(chat => chat.id !== chatToDelete));
+      setChatHistory(prev => prev.filter(chat => chat.id !== chatToDelete));
       if (selectedChatId === chatToDelete) {
         setSelectedChatId(null);
       }
@@ -106,8 +123,79 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     }
   };
 
-  const selectedChat = chatHistory.find(c => c.id === selectedChatId);
+  const handleToggleAdminMode = async () => {
+    if (!selectedChatId) return;
+    const updated = chatHistory.map(c => {
+      if (c.id === selectedChatId) {
+        return { ...c, adminMode: !c.adminMode };
+      }
+      return c;
+    });
+    setChatHistory(updated);
+    await StorageService.saveChatSessions(updated);
+  };
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > MAX_FILE_SIZE) {
+      alert(`⚠️ ขนาดไฟล์ (${(file.size / (1024 * 1024)).toFixed(2)} MB) เกินขีดจำกัดสูงสุด 2 MB กรุณาเลือกไฟล์ที่มีขนาดไม่เกิน 2 MB`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+      setAttachedFile({
+        name: file.name,
+        type: file.type.startsWith('image/') ? 'image' : 'file',
+        dataUrl,
+        size: file.size
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAdminSend = async () => {
+    if ((!adminInput.trim() && !attachedFile) || !selectedChatId) return;
+
+    const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+    const newMessage: ChatMessage = {
+      role: 'model',
+      text: adminInput.trim(),
+      time: timeStr,
+      attachment: attachedFile || undefined
+    };
+
+    const updated = chatHistory.map(c => {
+      if (c.id === selectedChatId) {
+        return {
+          ...c,
+          adminMode: true, // Ensure adminMode is active when admin responds
+          messages: [...c.messages, newMessage]
+        };
+      }
+      return c;
+    });
+
+    setChatHistory(updated);
+    setAdminInput('');
+    setAttachedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    await StorageService.saveChatSessions(updated);
+  };
+
+  const handleAdminKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleAdminSend();
+    }
+  };
+
+  const selectedChat = chatHistory.find(c => c.id === selectedChatId);
   const activeChats = chatHistory.filter(chat => !isOlderThan30Days(chat.date));
   const archivedChats = chatHistory.filter(chat => isOlderThan30Days(chat.date));
 
@@ -116,7 +204,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
       {/* Left Sidebar - Chat List & Settings */}
       <div className="w-80 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-y-auto flex-shrink-0">
         
-        {/* CHAT LIST (NOW AT THE VERY TOP) */}
+        {/* CHAT LIST */}
         <div className="p-5 border-b border-gray-100 bg-gray-50/50">
           <div className="flex justify-between items-center mb-4">
             <div className="flex items-center gap-2 text-[#003399] font-bold text-sm">
@@ -141,14 +229,21 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                       onClick={() => setSelectedChatId(chat.id)}
                       className={`flex items-center justify-between p-3 rounded-lg border transition-all group cursor-pointer ${
                         selectedChatId === chat.id 
-                          ? 'bg-blue-50 border-blue-200' 
+                          ? 'bg-blue-50 border-blue-200 shadow-sm' 
                           : 'bg-white border-gray-100 hover:border-gray-200 hover:bg-gray-50'
                       }`}
                     >
-                      <div className="overflow-hidden pr-2">
-                        <p className={`text-xs font-semibold truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
-                          {chat.title}
-                        </p>
+                      <div className="overflow-hidden pr-2 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className={`text-xs font-semibold truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
+                            {chat.title}
+                          </p>
+                          {chat.adminMode && (
+                            <span className="text-[9px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full flex-shrink-0">
+                              Admin
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[10px] text-gray-400 mt-0.5">{chat.date} • {chat.id}</p>
                       </div>
                       <button 
@@ -171,7 +266,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               )}
             </div>
 
-            {/* Archived Chats (Older than 30 Days) */}
+            {/* Archived Chats */}
             <div className="pt-3 border-t border-gray-100">
               <button
                 type="button"
@@ -179,13 +274,13 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 className="w-full flex justify-between items-center text-left text-[11px] font-bold text-gray-400 uppercase tracking-wider hover:text-gray-600 focus:outline-none"
               >
                 <span className="flex items-center gap-1">
-                  <Archive size={12} className="text-gray-400" /> คลังเก็บแชทเก่า (Archived) ({archivedChats.length})
+                  <Archive size={12} className="text-gray-400" /> คลังเก็บแชทเก่า ({archivedChats.length})
                 </span>
                 <span>{showArchived ? '▼' : '▶'}</span>
               </button>
 
               {showArchived && (
-                <div className="space-y-2 mt-3 max-h-48 overflow-y-auto pr-1 animate-fade-in">
+                <div className="space-y-2 mt-3 max-h-48 overflow-y-auto pr-1">
                   {archivedChats.length > 0 ? (
                     archivedChats.map(chat => (
                       <div 
@@ -197,7 +292,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                             : 'bg-white border-gray-100 hover:border-gray-200 hover:bg-gray-50'
                         }`}
                       >
-                        <div className="overflow-hidden pr-2">
+                        <div className="overflow-hidden pr-2 flex-1">
                           <p className={`text-xs font-medium truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
                             {chat.title}
                           </p>
@@ -228,7 +323,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
 
         {/* SETTINGS BLOCKS */}
         <div className="p-5 border-b border-gray-100">
-          <div className="flex items-center gap-2 text-orange-500 font-semibold mb-4">
+          <div className="flex items-center gap-2 text-orange-500 font-semibold mb-4 text-sm">
             <Settings size={18} /> ตั้งค่าประวัติการแชท
           </div>
           <div className="mb-2">
@@ -239,13 +334,11 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 <Save size={14} /> บันทึก
               </button>
             </div>
-            <p className="text-[10px] text-gray-400 mt-1">ข้อมูลการแชทที่มีอายุเกิน 15 วัน จะถูกลบออกอัตโนมัติ</p>
           </div>
         </div>
 
         <div className="p-5 border-b border-gray-100">
           <h3 className="font-semibold text-gray-800 text-sm mb-4">ตั้งค่า AI Engine API</h3>
-          
           <div className="space-y-4">
             <div>
               <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">GEMINI API KEY (หลัก)</label>
@@ -265,28 +358,6 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 </button>
               </div>
             </div>
-            
-            <div>
-              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">GEMINI API KEY (สำรอง 1)</label>
-              <input type="password" defaultValue="AQ.Ab8RN6JLUYbcVL8dAM7JFqyErLJjNjraug8bLTGVCg2" className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-mono text-gray-600 bg-gray-50" />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">GEMINI API KEY (สำรอง 2)</label>
-              <input type="password" defaultValue="AQ.Ab8RN6L825bPs7ahspL1wTqxeDp0v8NZWG4oF3BK0_A" className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-mono text-gray-600 bg-gray-50" />
-            </div>
-
-            <div className="pt-3 border-t border-gray-100">
-              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">CHATGPT API KEY</label>
-              <input type="password" placeholder="sk-..." className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-mono text-gray-600 bg-gray-50" />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">CLAUDE API KEY</label>
-              <input type="password" placeholder="sk-ant-..." className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-mono text-gray-600 bg-gray-50" />
-            </div>
-
-            <p className="text-[10px] text-gray-400">ค่า API Key สำหรับจำลองการตอบคำถาม กรณีที่ค่าว่างจะใช้ค่า Default จาก Environment</p>
           </div>
         </div>
 
@@ -300,7 +371,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               value={oldPass}
               onChange={(e) => setOldPass(e.target.value)}
               placeholder="รหัสผ่านเดิม" 
-              className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+              className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm" 
             />
             <div className="flex gap-2">
               <input 
@@ -308,13 +379,13 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 placeholder="รหัสผ่านใหม่" 
-                className="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
+                className="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm" 
               />
               <button 
                 onClick={handleUpdatePassword}
                 className="bg-gray-400 text-white px-4 py-1.5 rounded-lg text-sm font-medium hover:bg-gray-500 transition-colors"
               >
-                อัพเดท
+                อัปเดท
               </button>
             </div>
             {msg && (
@@ -326,22 +397,51 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
         </div>
       </div>
 
-      {/* Right Content Area - Chat History Viewer */}
+      {/* Right Content Area - Chat History & Admin Takeover Viewer */}
       <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden">
         {selectedChat ? (
           <>
-            <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
+            {/* Header with Admin Takeover Toggle */}
+            <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center flex-wrap gap-3">
               <div>
-                <h3 className="font-semibold text-gray-800">{selectedChat.title}</h3>
-                <p className="text-xs text-gray-500">Session ID: {selectedChat.id} • {selectedChat.date}</p>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-semibold text-gray-800 text-base">{selectedChat.title}</h3>
+                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${
+                    selectedChat.adminMode 
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
+                      : 'bg-blue-100 text-blue-800 border border-blue-200'
+                  }`}>
+                    {selectedChat.adminMode ? <CheckCircle size={12} /> : <Bot size={12} />}
+                    {selectedChat.adminMode ? 'โหมด Admin ตอบเอง (Takeover Active)' : 'โหมด AI ตอบอัตโนมัติ'}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">Session ID: {selectedChat.id} • {selectedChat.date}</p>
               </div>
-              <button className="text-sm text-blue-600 hover:underline font-medium">ส่งออกแชทนี้</button>
+
+              {/* Admin Takeover Toggle Switch */}
+              <div className="flex items-center gap-3 bg-white p-2 rounded-xl border border-gray-200 shadow-sm">
+                <span className="text-xs font-semibold text-gray-700">สลับโหมด:</span>
+                <button
+                  onClick={handleToggleAdminMode}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm ${
+                    selectedChat.adminMode
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300'
+                  }`}
+                  title="คลิกเพื่อสลับระหว่าง AI ตอบอัตโนมัติ กับ Admin ตอบเอง"
+                >
+                  {selectedChat.adminMode ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
+                  {selectedChat.adminMode ? 'กำลังโหมด Admin ตอบเอง' : 'เปลี่ยนเป็น Admin ตอบเอง'}
+                </button>
+              </div>
             </div>
+
+            {/* Chat Messages */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc]">
               {selectedChat.messages.map((msg, idx) => (
                 <div key={idx} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
-                    msg.role === 'user' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600'
+                    msg.role === 'user' ? 'bg-orange-100 text-orange-600' : 'bg-emerald-100 text-emerald-700 font-bold'
                   }`}>
                     {msg.role === 'user' ? <User size={16} /> : <Bot size={16} />}
                   </div>
@@ -349,24 +449,138 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                   <div className={`max-w-[75%] rounded-2xl px-5 py-3.5 shadow-sm ${
                     msg.role === 'user' 
                       ? 'bg-[#003399] text-white rounded-tr-sm' 
-                      : 'bg-white border border-gray-100 text-gray-700 rounded-tl-sm'
+                      : 'bg-white border border-gray-200 text-gray-800 rounded-tl-sm'
                   }`}>
                     <div className="whitespace-pre-wrap text-[14px] leading-relaxed">
                       {msg.text}
                     </div>
+
+                    {/* Attachment Display */}
+                    {msg.attachment && (
+                      <div className="mt-3 pt-3 border-t border-gray-100">
+                        {msg.attachment.type === 'image' ? (
+                          <div className="space-y-2">
+                            <img 
+                              src={msg.attachment.dataUrl} 
+                              alt={msg.attachment.name} 
+                              className="max-h-60 rounded-lg object-contain border border-gray-200 bg-black/5" 
+                            />
+                            <div className="flex items-center justify-between text-xs text-gray-500">
+                              <span className="truncate max-w-[200px]">{msg.attachment.name}</span>
+                              <a 
+                                href={msg.attachment.dataUrl} 
+                                download={msg.attachment.name} 
+                                className="text-blue-600 hover:underline flex items-center gap-1 font-medium"
+                              >
+                                <Download size={13} /> ดาวน์โหลด
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-3 p-2.5 rounded-lg bg-gray-50 border border-gray-200">
+                            <FileText size={20} className="text-blue-600" />
+                            <div className="flex-1 overflow-hidden">
+                              <p className="text-xs font-semibold text-gray-800 truncate">{msg.attachment.name}</p>
+                              {msg.attachment.size && (
+                                <p className="text-[10px] text-gray-400">{(msg.attachment.size / 1024).toFixed(1)} KB</p>
+                              )}
+                            </div>
+                            <a 
+                              href={msg.attachment.dataUrl} 
+                              download={msg.attachment.name} 
+                              className="p-1.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 transition-colors"
+                              title="ดาวน์โหลดไฟล์"
+                            >
+                              <Download size={14} />
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div className={`text-[11px] mt-2 text-right ${msg.role === 'user' ? 'text-blue-200' : 'text-gray-400'}`}>
                       {msg.time}
                     </div>
                   </div>
                 </div>
               ))}
+              <div ref={chatBottomRef} />
+            </div>
+
+            {/* Admin Response & Input Box */}
+            <div className="p-4 bg-white border-t border-gray-200">
+              {selectedChat.adminMode ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                      โหมด Admin ตอบเองเปิดอยู่ — ข้อความของคุณจะปรากฏที่หน้าจอผู้ใช้แบบ Real-time
+                    </span>
+                    <span className="text-[10px] text-emerald-600 font-bold">จำกัดไฟล์แนบสูงสุด 2 MB</span>
+                  </div>
+
+                  {/* File Attachment Chip */}
+                  {attachedFile && (
+                    <div className="flex items-center gap-2 p-2 bg-blue-50 rounded-lg border border-blue-200 text-xs w-fit">
+                      {attachedFile.type === 'image' ? <ImageIcon size={14} className="text-blue-600" /> : <FileText size={14} className="text-blue-600" />}
+                      <span className="font-semibold text-blue-800 truncate max-w-[200px]">{attachedFile.name}</span>
+                      {attachedFile.size && <span className="text-gray-500 text-[10px]">({(attachedFile.size / 1024).toFixed(1)} KB)</span>}
+                      <button 
+                        onClick={() => setAttachedFile(null)} 
+                        className="text-red-500 hover:text-red-700 p-0.5 rounded-full hover:bg-red-50"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Input Box */}
+                  <div className="relative flex items-center gap-2">
+                    <input 
+                      type="file" 
+                      ref={fileInputRef} 
+                      onChange={handleFileChange} 
+                      className="hidden" 
+                      accept="image/*,.pdf,.doc,.docx,.txt"
+                    />
+                    <button 
+                      type="button" 
+                      onClick={() => fileInputRef.current?.click()} 
+                      className="p-3 bg-gray-100 text-gray-600 hover:bg-gray-200 rounded-xl transition-colors"
+                      title="แนบไฟล์หรือรูปภาพ (ไม่เกิน 2 MB)"
+                    >
+                      <Paperclip size={18} />
+                    </button>
+                    <input
+                      type="text"
+                      value={adminInput}
+                      onChange={(e) => setAdminInput(e.target.value)}
+                      onKeyDown={handleAdminKeyDown}
+                      placeholder="พิมพ์ข้อความตอบกลับในฐานะ Admin..."
+                      className="flex-1 bg-gray-50 border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    />
+                    <button 
+                      onClick={handleAdminSend}
+                      disabled={!adminInput.trim() && !attachedFile}
+                      className="bg-emerald-600 text-white px-5 py-3 rounded-xl font-medium text-sm flex items-center gap-1.5 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+                    >
+                      <Send size={16} /> ส่งข้อความ
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center py-2 text-xs text-gray-500 bg-gray-50 rounded-lg border border-dashed border-gray-300 flex items-center justify-center gap-2">
+                  <Bot size={16} className="text-blue-600" />
+                  <span>ปัจจุบันเป็นโหมด AI ตอบอัตโนมัติ คลิกสวิตช์ <b>"เปลี่ยนเป็น Admin ตอบเอง"</b> ด้านบนเพื่อเข้ามารับช่วงต่อ</span>
+                </div>
+              )}
             </div>
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center">
             <MessageSquare size={48} className="text-gray-200 mb-4" />
             <h3 className="text-lg font-medium text-gray-700 mb-1">ประวัติการสนทนา</h3>
-            <p className="text-sm text-gray-400">เลือกรายการทางซ้ายเพื่อดูรายละเอียดการแชท</p>
+            <p className="text-sm text-gray-400">เลือกรายการทางซ้ายเพื่อดูรายละเอียดการแชทหรือสลับโหมดตอบเอง</p>
           </div>
         )}
       </div>

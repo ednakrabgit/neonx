@@ -7,6 +7,13 @@ export enum TabType {
   ADMIN = 'ADMIN'
 }
 
+export interface Attachment {
+  type: string; // 'image' | 'file' or mime type
+  dataUrl: string;
+  name: string;
+  size?: number;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'model';
@@ -16,6 +23,7 @@ export interface Message {
   matchedDocs?: number;
   suggestions?: string[];
   originalQuestion?: string;
+  attachment?: Attachment;
 }
 
 export interface FAQItem {
@@ -44,6 +52,7 @@ export interface ChatMessage {
   role: 'user' | 'model';
   text: string;
   time: string;
+  attachment?: Attachment;
 }
 
 export interface ChatSession {
@@ -51,6 +60,7 @@ export interface ChatSession {
   date: string;
   title: string;
   messages: ChatMessage[];
+  adminMode?: boolean;
 }
 
 export interface UnansweredQuestion {
@@ -60,4 +70,3 @@ export interface UnansweredQuestion {
   category: string;
   sessionId: string;
 }
-

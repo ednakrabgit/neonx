@@ -620,6 +620,69 @@ app.post('/api/faqs', async (req, res) => {
   }
 });
 
+let localChatSessionsCache = [];
+
+// GCS API - Get chat_sessions.json
+app.get('/api/chat-sessions', async (req, res) => {
+  try {
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) {
+      return res.json(localChatSessionsCache);
+    }
+
+    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('chat_sessions.json')}?alt=media`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    });
+
+    if (response.status === 404) {
+      return res.json(localChatSessionsCache);
+    }
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch chat_sessions.json: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    localChatSessionsCache = data;
+    res.json(data);
+  } catch (error) {
+    console.warn('[GCS API] Error getting chat_sessions.json, returning cached sessions:', error.message);
+    res.json(localChatSessionsCache);
+  }
+});
+
+// GCS API - Save chat_sessions.json
+app.post('/api/chat-sessions', async (req, res) => {
+  try {
+    const sessions = req.body;
+    localChatSessionsCache = sessions;
+
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) {
+      return res.json({ success: true, localOnly: true });
+    }
+
+    const response = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('chat_sessions.json')}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(sessions)
+    });
+
+    if (!response.ok) {
+      console.warn(`[GCS API] GCS upload failed, using memory cache: ${response.statusText}`);
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.warn('[GCS API] Exception saving chat_sessions.json, using memory cache:', error.message);
+    res.json({ success: true, localOnly: true });
+  }
+});
+
+
 // GCS Explorer - List all objects
 app.get('/api/gcs/objects', async (req, res) => {
   try {

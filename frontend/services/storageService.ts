@@ -78,23 +78,49 @@ export const StorageService = {
     }
   },
 
-  // --- Real Chat Sessions Storage ---
+  // --- Real Chat Sessions Storage (Cross-Tab & Cross-Device Sync) ---
   async getChatSessions(): Promise<ChatSession[]> {
-    return new Promise((resolve) => {
-      const data = localStorage.getItem('iptc_chat_sessions');
-      if (data) {
-        resolve(JSON.parse(data));
-      } else {
-        resolve([]);
+    try {
+      const response = await fetch('/api/chat-sessions');
+      if (response.ok) {
+        const serverSessions = await response.json();
+        if (Array.isArray(serverSessions) && serverSessions.length > 0) {
+          localStorage.setItem('iptc_chat_sessions', JSON.stringify(serverSessions));
+          return serverSessions;
+        }
       }
-    });
+    } catch (e) {
+      // Backend unavailable, fallback to local storage
+    }
+
+    const data = localStorage.getItem('iptc_chat_sessions');
+    if (data) {
+      try {
+        return JSON.parse(data);
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
   },
 
   async saveChatSessions(sessions: ChatSession[]): Promise<void> {
-    return new Promise((resolve) => {
-      localStorage.setItem('iptc_chat_sessions', JSON.stringify(sessions));
-      resolve();
-    });
+    localStorage.setItem('iptc_chat_sessions', JSON.stringify(sessions));
+    
+    // Dispatch local events for same-machine cross-tab sync
+    window.dispatchEvent(new Event('storage'));
+    window.dispatchEvent(new CustomEvent('iptc_chat_updated', { detail: sessions }));
+
+    // Send to backend for cross-device sync (different machines)
+    try {
+      await fetch('/api/chat-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sessions)
+      });
+    } catch (e) {
+      console.warn('[StorageService] Error syncing chat sessions to backend:', e);
+    }
   },
 
   async deleteChatSession(id: string): Promise<void> {
