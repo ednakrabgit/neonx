@@ -2343,7 +2343,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                         onChange={(e) => handleSelectAllSpFiles(e.target.checked)}
                                         className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
                                       />
-                                    </td>
+                                    </th>
                                     <th className="px-6 py-3">ชื่อแฟ้ม</th>
                                     <th className="px-6 py-3">ประเภทไฟล์ / MIME</th>
                                     <th className="px-6 py-3">ขนาด</th>
