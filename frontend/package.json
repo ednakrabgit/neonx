@@ -12,9 +12,7 @@
     "react": "latest",
     "react-dom": "latest",
     "lucide-react": "latest",
-    "@google/genai": "latest"
-  },
-  "devDependencies": {
+    "@google/genai": "latest",
     "@types/node": "latest",
     "@vitejs/plugin-react": "latest",
     "typescript": "latest",
