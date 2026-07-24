@@ -33,6 +33,22 @@ const getYoutubeEmbedUrl = (url: string) => {
   return null;
 };
 
+const generate20Tags = (title: string, content: string): string => {
+  const textToAnalyze = (title + " " + content).toLowerCase();
+  const matched = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
+  const uniqueTags = new Set(matched);
+  
+  // Pad with other tags from MASTER_TAGS until we have at least 20 tags
+  if (uniqueTags.size < 20) {
+    for (const tag of MASTER_TAGS) {
+      if (uniqueTags.size >= 20) break;
+      uniqueTags.add(tag);
+    }
+  }
+  
+  return Array.from(uniqueTags).join(', ');
+};
+
 interface HtmlEditorProps {
   value: string;
   onChange: (val: string) => void;
@@ -407,18 +423,14 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
           const title = name.split('/').pop()?.split('.')[0] || name;
           
           // Auto-generate tags
-          const textToAnalyze = (title + " " + content).toLowerCase();
-          const foundTags = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
-          if (foundTags.length === 0) {
-            foundTags.push("ประกันภัย", "วิริยะ");
-          }
+          const generated = generate20Tags(title, content);
           
           const newDoc: DocItem = {
             id: (Date.now() + i).toString(),
             title: title,
             category: 'เอกสารประกอบการอบรม',
             content: content,
-            tags: foundTags.join(', '),
+            tags: generated,
             source: 'gcs',
             date: new Date().toLocaleDateString('th-TH')
           };
@@ -567,14 +579,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
           const extractedText = await extractTextFromFile(file);
           
           // Auto-generate tags for this specific file
-          const textToAnalyze = (title + " " + extractedText).toLowerCase();
-          const foundTags = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
-          if (foundTags.length === 0) {
-            foundTags.push("ประกันภัย", "วิริยะ");
-          }
-          
+          const generated = generate20Tags(title, extractedText);
           const formTags = formData.tags ? formData.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
-          const combinedTags = Array.from(new Set([...formTags, ...foundTags])).join(', ');
+          const combinedTags = Array.from(new Set([...formTags, ...generated.split(',').map(t => t.trim())])).join(', ');
 
           const newDoc: DocItem = {
             id: (Date.now() + i).toString(),
@@ -733,15 +740,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     // Simulate AI processing delay
     await new Promise(resolve => setTimeout(resolve, 800));
 
-    const textToAnalyze = (formData.title + " " + formData.content).toLowerCase();
-    const foundTags = MASTER_TAGS.filter(tag => textToAnalyze.includes(tag.toLowerCase()));
+    const generated = generate20Tags(formData.title, formData.content);
 
-    // If no tags found, provide some defaults based on category
-    if (foundTags.length === 0) {
-      foundTags.push("ประกันภัย", "วิริยะ");
-    }
-
-    setFormData(prev => ({ ...prev, tags: foundTags.join(', ') }));
+    setFormData(prev => ({ ...prev, tags: generated }));
     setIsGeneratingTags(false);
     showToast('สร้างแท็กอัตโนมัติสำเร็จ', 'success');
   };
