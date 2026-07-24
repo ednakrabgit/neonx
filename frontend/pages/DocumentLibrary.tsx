@@ -538,6 +538,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [isFetchingSpFile, setIsFetchingSpFile] = useState<boolean>(false);
   const [selectedSpFiles, setSelectedSpFiles] = useState<string[]>([]);
   const [isSpBulkImporting, setIsSpBulkImporting] = useState<boolean>(false);
+  const [spConnected, setSpConnected] = useState<boolean>(false);
 
   // Load Google Identity Services SDK and Google API Client Library dynamically
   React.useEffect(() => {
@@ -651,26 +652,21 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
       const params = new URLSearchParams(url.search);
       const idParam = params.get('id') || '';
       let folderPath = '';
-      let sitePath = '';
       
       if (idParam) {
         folderPath = idParam;
-        const siteMatch = folderPath.match(/^\/sites\/([^\/]+)/);
-        if (siteMatch) {
-          sitePath = `/sites/${siteMatch[1]}`;
-        }
       } else {
-        const pathParts = url.pathname.split('/');
-        const sitesIndex = pathParts.indexOf('sites');
-        if (sitesIndex !== -1 && pathParts.length > sitesIndex + 1) {
-          sitePath = `/sites/${pathParts[sitesIndex + 1]}`;
-        }
         folderPath = url.pathname;
       }
       
-      // Calculate relative path inside the default document library
-      const parts = folderPath.split(/Shared Documents|Shared%20Documents/i);
-      let relativePath = parts.length > 1 ? parts[1] : '';
+      // Calculate sitePath: everything in folderPath up to "Shared Documents"
+      const sitePathParts = folderPath.split(/Shared Documents|Shared%20Documents/i);
+      let sitePath = sitePathParts[0];
+      // Clean trailing and leading slashes
+      sitePath = sitePath.replace(/\/+$/g, ''); // e.g. /sites/ViriyahIPTC_OIC/ViriyahIPTC
+      
+      // Calculate relativePath: everything after "Shared Documents"
+      let relativePath = sitePathParts.length > 1 ? sitePathParts[1] : '';
       relativePath = relativePath.replace(/^\/+|\/+$/g, '');
       
       return { host, sitePath, relativePath };
@@ -694,6 +690,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     localStorage.setItem('sp_folder_url', spFolderUrl);
 
     setIsLoadingSp(true);
+    setSpConnected(false);
     setSpFolderHistory([]);
     setSelectedSpFiles([]);
     try {
@@ -715,6 +712,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
 
       // Step 2: Fetch files in the folder path
       await fetchSharePointFiles(spToken, siteId, relativePath, false);
+      setSpConnected(true);
       showToast('เชื่อมต่อ SharePoint สำเร็จ', 'success');
     } catch (e: any) {
       console.error(e);
@@ -2218,7 +2216,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                   </div>
 
                   {/* SharePoint File List Panel */}
-                  {spFiles.length > 0 && (
+                  {spConnected && (
                     <div className="space-y-6">
                       
                       {/* Folder Breadcrumbs / Back button */}
@@ -2276,159 +2274,173 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         </div>
                       </div>
 
-                      {/* Select Actions Bar */}
-                      {selectedSpFiles.length > 0 && (
-                        <div className="flex items-center justify-between bg-blue-50 border border-blue-200 p-3 rounded-xl animate-fade-in">
-                          <span className="text-xs text-blue-800 font-semibold">
-                            เลือกแล้ว {selectedSpFiles.length} ไฟล์
-                          </span>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedSpFiles([])}
-                              className="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm transition-all"
-                            >
-                              ยกเลิกการเลือกทั้งหมด
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleBulkImportSpFiles}
-                              disabled={isSpBulkImporting || isFetchingSpFile}
-                              className="px-4 py-1.5 bg-[#003399] hover:bg-blue-800 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-all"
-                            >
-                              {isSpBulkImporting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                              {isSpBulkImporting ? 'กำลังนำเข้า...' : `นำเข้าทั้งหมดที่เลือก (${selectedSpFiles.length})`}
-                            </button>
+                      {isLoadingSp ? (
+                        <div className="py-20 flex flex-col items-center justify-center text-center">
+                          <Loader2 size={36} className="text-[#003399] animate-spin mb-3" />
+                          <p className="text-sm text-gray-500 font-semibold">กำลังเชื่อมต่อและเรียกดูรายชื่อแฟ้มใน SharePoint ของคุณ...</p>
+                        </div>
+                      ) : spFiles.length === 0 ? (
+                        <div className="py-16 text-center border-2 border-dashed border-gray-200 rounded-xl bg-white shadow-sm">
+                          <Folder size={40} className="text-gray-300 mx-auto mb-2" />
+                          <p className="text-sm text-gray-400">ไม่พบแฟ้มข้อมูลในโฟลเดอร์นี้</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-6 animate-fade-in">
+                          {/* Select Actions Bar */}
+                          {selectedSpFiles.length > 0 && (
+                            <div className="flex items-center justify-between bg-blue-50 border border-blue-200 p-3 rounded-xl">
+                              <span className="text-xs text-blue-800 font-semibold">
+                                เลือกแล้ว {selectedSpFiles.length} ไฟล์
+                              </span>
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSpFiles([])}
+                                  className="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm transition-all"
+                                >
+                                  ยกเลิกการเลือกทั้งหมด
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleBulkImportSpFiles}
+                                  disabled={isSpBulkImporting || isFetchingSpFile}
+                                  className="px-4 py-1.5 bg-[#003399] hover:bg-blue-800 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-all"
+                                >
+                                  {isSpBulkImporting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                                  {isSpBulkImporting ? 'กำลังนำเข้า...' : `นำเข้าทั้งหมดที่เลือก (${selectedSpFiles.length})`}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {isFetchingSpFile && (
+                            <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                              <Loader2 size={18} className="animate-spin text-amber-600" />
+                              <span className="text-sm font-semibold">กำลังดาวน์โหลดและวิเคราะห์ไฟล์เพื่อดึงเข้าสู่แบบฟอร์ม...</span>
+                            </div>
+                          )}
+
+                          {isSpBulkImporting && (
+                            <div className="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                              <Loader2 size={18} className="animate-spin text-blue-600" />
+                              <span className="text-sm font-semibold">กำลังนำเข้าไฟล์จาก SharePoint เข้าสู่คลังข้อมูล RAG...</span>
+                            </div>
+                          )}
+
+                          {/* File Explorer Table */}
+                          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse text-sm">
+                                <thead>
+                                  <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase">
+                                    <th className="px-4 py-3 w-10 text-center">
+                                      <input
+                                        type="checkbox"
+                                        checked={
+                                          spFiles.filter(f => !f.folder).length > 0 &&
+                                          selectedSpFiles.length === spFiles.filter(f => !f.folder).length
+                                        }
+                                        onChange={(e) => handleSelectAllSpFiles(e.target.checked)}
+                                        className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                                      />
+                                    </td>
+                                    <th className="px-6 py-3">ชื่อแฟ้ม</th>
+                                    <th className="px-6 py-3">ประเภทไฟล์ / MIME</th>
+                                    <th className="px-6 py-3">ขนาด</th>
+                                    <th className="px-6 py-3 text-right">การจัดการ</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  {spFiles.map((file) => {
+                                    const isFolder = !!file.folder;
+                                    const isTxt = file.file && (file.file.mimeType === 'text/plain' || file.name.endsWith('.txt'));
+                                    const isPdf = file.file && (file.file.mimeType === 'application/pdf' || file.name.endsWith('.pdf'));
+                                    const isSupported = isTxt || isPdf || file.name.endsWith('.docx');
+                                    const sizeInMb = file.size ? (parseInt(file.size) / 1024 / 1024).toFixed(2) + ' MB' : '-';
+                                    const isSelected = selectedSpFiles.includes(file.id);
+
+                                    return (
+                                      <tr key={file.id} className={`hover:bg-gray-50/50 transition-colors ${isSelected ? 'bg-blue-50/10' : ''}`}>
+                                        <td className="px-4 py-4 text-center">
+                                          {!isFolder && isSupported ? (
+                                            <input
+                                              type="checkbox"
+                                              checked={isSelected}
+                                              onChange={() => handleToggleSelectSpFile(file.id)}
+                                              className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                                            />
+                                          ) : (
+                                            <input
+                                              type="checkbox"
+                                              disabled
+                                              className="w-4 h-4 border-gray-200 rounded opacity-30 cursor-not-allowed"
+                                            />
+                                          )}
+                                        </td>
+                                        <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
+                                          {isFolder ? (
+                                            <div 
+                                              onClick={() => handleSpFolderClick(file.id, file.name)}
+                                              className="flex items-center gap-2.5 cursor-pointer text-blue-600 hover:text-blue-800 hover:underline truncate"
+                                              title="คลิกเพื่อเข้าสู่โฟลเดอร์"
+                                            >
+                                              <Folder size={16} className="text-amber-500 flex-shrink-0 animate-fade-in" />
+                                              <span className="truncate font-semibold">{file.name}</span>
+                                            </div>
+                                          ) : (
+                                            <>
+                                              {isPdf ? (
+                                                <FileText size={16} className="text-red-500 flex-shrink-0 animate-fade-in" />
+                                              ) : isTxt ? (
+                                                <FileText size={16} className="text-blue-600 flex-shrink-0 animate-fade-in" />
+                                              ) : (
+                                                <File size={16} className="text-gray-500 flex-shrink-0 animate-fade-in" />
+                                              )}
+                                              <span className="truncate">{file.name}</span>
+                                            </>
+                                          )}
+                                          {isFolder && (
+                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-600 border border-amber-100 flex-shrink-0">
+                                              โฟลเดอร์
+                                            </span>
+                                          )}
+                                          {!isFolder && !isSupported && (
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-500 border border-red-100 flex-shrink-0 animate-pulse">
+                                              <AlertTriangle size={10} /> ไม่รองรับ RAG
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="px-6 py-4 text-gray-500 text-xs font-mono truncate max-w-xs">{file.file?.mimeType || 'folder'}</td>
+                                        <td className="px-6 py-4 text-gray-400 text-xs">{sizeInMb}</td>
+                                        <td className="px-6 py-4 text-right">
+                                          {!isFolder && isSupported ? (
+                                            <button
+                                              onClick={() => fetchSharePointFileContent(file.id, file.name, file.file?.mimeType, file['@microsoft.graph.downloadUrl'])}
+                                              disabled={isFetchingSpFile || isSpBulkImporting}
+                                              className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
+                                            >
+                                              ดึงข้อมูลเข้าสู่ฟอร์ม
+                                            </button>
+                                          ) : isFolder ? (
+                                            <button
+                                              onClick={() => handleSpFolderClick(file.id, file.name)}
+                                              className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold transition-colors"
+                                            >
+                                              เปิดโฟลเดอร์
+                                            </button>
+                                          ) : (
+                                            <span className="text-xs text-gray-400 italic px-2">ไม่รองรับ</span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
                         </div>
                       )}
-
-                      {isFetchingSpFile && (
-                        <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
-                          <Loader2 size={18} className="animate-spin text-amber-600" />
-                          <span className="text-sm font-semibold">กำลังดาวน์โหลดและวิเคราะห์ไฟล์เพื่อดึงเข้าสู่แบบฟอร์ม...</span>
-                        </div>
-                      )}
-
-                      {isSpBulkImporting && (
-                        <div className="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
-                          <Loader2 size={18} className="animate-spin text-blue-600" />
-                          <span className="text-sm font-semibold">กำลังนำเข้าไฟล์จาก SharePoint เข้าสู่คลังข้อมูล RAG...</span>
-                        </div>
-                      )}
-
-                      {/* File Explorer Table */}
-                      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse text-sm">
-                            <thead>
-                              <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase">
-                                <th className="px-4 py-3 w-10 text-center">
-                                  <input
-                                    type="checkbox"
-                                    checked={
-                                      spFiles.filter(f => !f.folder).length > 0 &&
-                                      selectedSpFiles.length === spFiles.filter(f => !f.folder).length
-                                    }
-                                    onChange={(e) => handleSelectAllSpFiles(e.target.checked)}
-                                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
-                                  />
-                                </th>
-                                <th className="px-6 py-3">ชื่อแฟ้ม</th>
-                                <th className="px-6 py-3">ประเภทไฟล์ / MIME</th>
-                                <th className="px-6 py-3">ขนาด</th>
-                                <th className="px-6 py-3 text-right">การจัดการ</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                              {spFiles.map((file) => {
-                                const isFolder = !!file.folder;
-                                const isTxt = file.file && (file.file.mimeType === 'text/plain' || file.name.endsWith('.txt'));
-                                const isPdf = file.file && (file.file.mimeType === 'application/pdf' || file.name.endsWith('.pdf'));
-                                const isSupported = isTxt || isPdf || file.name.endsWith('.docx');
-                                const sizeInMb = file.size ? (parseInt(file.size) / 1024 / 1024).toFixed(2) + ' MB' : '-';
-                                const isSelected = selectedSpFiles.includes(file.id);
-
-                                return (
-                                  <tr key={file.id} className={`hover:bg-gray-50/50 transition-colors ${isSelected ? 'bg-blue-50/10' : ''}`}>
-                                    <td className="px-4 py-4 text-center">
-                                      {!isFolder && isSupported ? (
-                                        <input
-                                          type="checkbox"
-                                          checked={isSelected}
-                                          onChange={() => handleToggleSelectSpFile(file.id)}
-                                          className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
-                                        />
-                                      ) : (
-                                        <input
-                                          type="checkbox"
-                                          disabled
-                                          className="w-4 h-4 border-gray-200 rounded opacity-30 cursor-not-allowed"
-                                        />
-                                      )}
-                                    </td>
-                                    <td className="px-6 py-4 font-medium text-gray-800 flex items-center gap-2.5 truncate max-w-xs">
-                                      {isFolder ? (
-                                        <div 
-                                          onClick={() => handleSpFolderClick(file.id, file.name)}
-                                          className="flex items-center gap-2.5 cursor-pointer text-blue-600 hover:text-blue-800 hover:underline truncate"
-                                          title="คลิกเพื่อเข้าสู่โฟลเดอร์"
-                                        >
-                                          <Folder size={16} className="text-amber-500 flex-shrink-0 animate-fade-in" />
-                                          <span className="truncate font-semibold">{file.name}</span>
-                                        </div>
-                                      ) : (
-                                        <>
-                                          {isPdf ? (
-                                            <FileText size={16} className="text-red-500 flex-shrink-0 animate-fade-in" />
-                                          ) : isTxt ? (
-                                            <FileText size={16} className="text-blue-600 flex-shrink-0 animate-fade-in" />
-                                          ) : (
-                                            <File size={16} className="text-gray-500 flex-shrink-0 animate-fade-in" />
-                                          )}
-                                          <span className="truncate">{file.name}</span>
-                                        </>
-                                      )}
-                                      {isFolder && (
-                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-600 border border-amber-100 flex-shrink-0">
-                                          โฟลเดอร์
-                                        </span>
-                                      )}
-                                      {!isFolder && !isSupported && (
-                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-500 border border-red-100 flex-shrink-0 animate-pulse">
-                                          <AlertTriangle size={10} /> ไม่รองรับ RAG
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="px-6 py-4 text-gray-500 text-xs font-mono truncate max-w-xs">{file.file?.mimeType || 'folder'}</td>
-                                    <td className="px-6 py-4 text-gray-400 text-xs">{sizeInMb}</td>
-                                    <td className="px-6 py-4 text-right">
-                                      {!isFolder && isSupported ? (
-                                        <button
-                                          onClick={() => fetchSharePointFileContent(file.id, file.name, file.file?.mimeType, file['@microsoft.graph.downloadUrl'])}
-                                          disabled={isFetchingSpFile || isSpBulkImporting}
-                                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003399] disabled:opacity-50 rounded-lg text-xs font-semibold transition-colors"
-                                        >
-                                          ดึงข้อมูลเข้าสู่ฟอร์ม
-                                        </button>
-                                      ) : isFolder ? (
-                                        <button
-                                          onClick={() => handleSpFolderClick(file.id, file.name)}
-                                          className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold transition-colors"
-                                        >
-                                          เปิดโฟลเดอร์
-                                        </button>
-                                      ) : (
-                                        <span className="text-xs text-gray-400 italic px-2">ไม่รองรับ</span>
-                                      )}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
                     </div>
                   )}
                 </div>
