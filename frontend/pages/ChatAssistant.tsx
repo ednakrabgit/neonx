@@ -174,7 +174,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     window.addEventListener('iptc_chat_updated', handleStorageChange);
 
     // 2-second interval polling for cross-device sync
-    const interval = setInterval(syncSession, 2000);
+    const interval = setInterval(handleStorageChange, 2000);
 
     return () => {
       window.removeEventListener('storage', handleStorageChange);
@@ -215,13 +215,16 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     messagesTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  // Smart Auto-Scroll Effect
+  // Smart Auto-Scroll Effect on new messages or loading state changes
   useEffect(() => {
     if (forceScrollRef.current || !isUserScrolledUp) {
-      scrollToBottom(true);
+      const timer = setTimeout(() => {
+        scrollToBottom(true);
+      }, 60);
       forceScrollRef.current = false;
+      return () => clearTimeout(timer);
     }
-  }, [messages]);
+  }, [messages, isLoading]);
 
   const saveMessageToHistory = async (role: 'user' | 'model', text: string, attachment?: Attachment) => {
     if (!sessionId) return;
@@ -334,6 +337,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     if (!textToSend.trim() || isLoading) return;
 
     forceScrollRef.current = true;
+    setIsUserScrolledUp(false);
 
     const userMsg: Message = {
       id: Date.now().toString(),
@@ -346,6 +350,9 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     setInput('');
     saveMessageToHistory('user', userMsg.text);
 
+    // Scroll down immediately so user sees their message + loading dots
+    setTimeout(() => scrollToBottom(true), 80);
+
     // Check if session is in Admin Takeover Mode
     const sessions = await StorageService.getChatSessions();
     const currentSession = sessions.find(s => s.id === sessionId);
@@ -355,6 +362,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     }
 
     setIsLoading(true);
+    setTimeout(() => scrollToBottom(true), 120);
 
     try {
       const apiKey = process.env.API_KEY || localStorage.getItem('gDriveApiKey') || 'gcp-adc'; 
@@ -435,12 +443,16 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
             matchedDocs: metadata.matchedDocsCount,
             suggestions: metadata.suggestions
           };
+
+          forceScrollRef.current = true;
+          setIsUserScrolledUp(false);
           setMessages(prev => [...prev, mockResponse]);
           setIsLoading(false);
           saveMessageToHistory('model', foundAnswer);
           if (foundAnswer.includes('ขออภัยค่ะ ขณะนี้ดิฉันไม่พบข้อมูล')) {
             saveUnanswered(userMsg.text);
           }
+          setTimeout(() => scrollToBottom(true), 120);
         }, 1500);
         return;
       }
@@ -509,11 +521,14 @@ ${docContext}
         suggestions: metadata.suggestions
       };
 
+      forceScrollRef.current = true;
+      setIsUserScrolledUp(false);
       setMessages(prev => [...prev, modelMsg]);
       saveMessageToHistory('model', responseText);
       if (responseText.includes('ขออภัยค่ะ ขณะนี้ดิฉันไม่พบข้อมูล')) {
         saveUnanswered(userMsg.text);
       }
+      setTimeout(() => scrollToBottom(true), 120);
     } catch (error) {
       console.error("Error calling Gemini:", error);
       const errorMsg: Message = {
@@ -523,8 +538,10 @@ ${docContext}
         timestamp: new Date()
       };
       setMessages(prev => [...prev, errorMsg]);
+      setTimeout(() => scrollToBottom(true), 120);
     } finally {
       setIsLoading(false);
+      setTimeout(() => scrollToBottom(true), 120);
     }
   };
 
@@ -784,14 +801,15 @@ ${docContext}
           );
         })}
         {isLoading && (
-          <div className="flex gap-4">
+          <div className="flex gap-4 animate-fade-in">
             <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0 mt-1">
               <Bot size={16} />
             </div>
-            <div className="bg-white border border-gray-100 rounded-2xl rounded-tl-sm px-5 py-4 shadow-sm flex gap-1.5 items-center">
-              <div className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
-              <div className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
-              <div className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+            <div className="bg-white border border-gray-100 rounded-2xl rounded-tl-sm px-5 py-4 shadow-sm flex gap-2 items-center">
+              <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+              <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+              <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+              <span className="text-xs text-blue-600 font-semibold ml-2">กำลังประมวลผลคำตอบ...</span>
             </div>
           </div>
         )}
