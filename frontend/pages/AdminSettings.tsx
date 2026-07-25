@@ -350,17 +350,18 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                           className="w-3.5 h-3.5 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer flex-shrink-0"
                         />
                         <div className="overflow-hidden flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <p className={`text-xs font-semibold truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
-                            {chat.title}
-                          </p>
-                          {chat.adminMode && (
-                            <span className="text-[9px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full flex-shrink-0">
-                              Admin
-                            </span>
-                          )}
+                          <div className="flex items-center justify-between gap-1">
+                            <p className={`text-xs font-semibold truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
+                              {chat.title}
+                            </p>
+                            {chat.adminMode && (
+                              <span className="text-[9px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full flex-shrink-0">
+                                Admin
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-gray-400 mt-0.5">{chat.date} • {chat.id}</p>
                         </div>
-                        <p className="text-[10px] text-gray-400 mt-0.5">{chat.date} • {chat.id}</p>
                       </div>
                       <button 
                         onClick={(e) => {
