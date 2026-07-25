@@ -359,6 +359,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [activeUploadTab, setActiveUploadTab] = useState('local');
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [selectedBulkDocIds, setSelectedBulkDocIds] = useState<string[]>([]);
   const [isEditing, setIsEditing] = useState(false);
   const [docToDelete, setDocToDelete] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{text: string, type: 'success'|'error'} | null>(null);
@@ -1386,6 +1387,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
         await StorageService.saveDocuments(updatedDocs);
         setDocuments(updatedDocs);
         if (selectedDocId === docToDelete) setSelectedDocId(null);
+        setSelectedBulkDocIds(prev => prev.filter(id => id !== docToDelete));
         setDocToDelete(null);
         showToast('ลบเอกสารออกจาก GCS สำเร็จ', 'success');
       } catch (error) {
@@ -1393,6 +1395,42 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
       } finally {
         setIsUploadingToGCS(false);
       }
+    }
+  };
+
+  const handleToggleSelectDoc = (id: string) => {
+    setSelectedBulkDocIds(prev => 
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAllFilteredDocs = (filteredList: DocItem[]) => {
+    if (selectedBulkDocIds.length === filteredList.length && filteredList.length > 0) {
+      setSelectedBulkDocIds([]);
+    } else {
+      setSelectedBulkDocIds(filteredList.map(d => d.id));
+    }
+  };
+
+  const confirmBulkDeleteDocs = async () => {
+    if (selectedBulkDocIds.length === 0) return;
+    if (!confirm(`คุณต้องการลบเอกสารที่เลือกทั้งหมด ${selectedBulkDocIds.length} รายการใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`)) return;
+
+    setIsUploadingToGCS(true);
+    const updatedDocs = documents.filter(d => !selectedBulkDocIds.includes(d.id));
+
+    try {
+      await StorageService.saveDocuments(updatedDocs);
+      setDocuments(updatedDocs);
+      if (selectedDocId && selectedBulkDocIds.includes(selectedDocId)) {
+        setSelectedDocId(null);
+      }
+      showToast(`ลบเอกสาร ${selectedBulkDocIds.length} รายการออกจาก GCS สำเร็จ`, 'success');
+      setSelectedBulkDocIds([]);
+    } catch (error) {
+      showToast('เกิดข้อผิดพลาดในการลบข้อมูลเอกสาร', 'error');
+    } finally {
+      setIsUploadingToGCS(false);
     }
   };
 
@@ -1605,6 +1643,32 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
           </div>
         </div>
 
+        {/* Admin Multi-Select Action Bar */}
+        {isAdmin && filteredDocs.length > 0 && (
+          <div className="px-4 py-2 bg-slate-50 border-b border-gray-100 flex items-center justify-between text-xs flex-shrink-0">
+            <label className="flex items-center gap-2 cursor-pointer text-gray-700 font-semibold select-none">
+              <input
+                type="checkbox"
+                checked={selectedBulkDocIds.length === filteredDocs.length && filteredDocs.length > 0}
+                onChange={() => handleSelectAllFilteredDocs(filteredDocs)}
+                className="w-4 h-4 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer"
+              />
+              <span>เลือกทั้งหมด ({filteredDocs.length})</span>
+            </label>
+
+            {selectedBulkDocIds.length > 0 && (
+              <button
+                onClick={confirmBulkDeleteDocs}
+                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg flex items-center gap-1 shadow-sm transition-all animate-fade-in cursor-pointer"
+                title="ลบเอกสารที่เลือกทั้งหมด"
+              >
+                <Trash2 size={13} />
+                <span>ลบที่เลือก ({selectedBulkDocIds.length})</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto">
           {filteredDocs.length > 0 ? (
             <div className="divide-y divide-gray-100">
@@ -1617,6 +1681,17 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                   }`}
                 >
                   <div className="flex items-start gap-3">
+                    {/* Admin Checkbox for Multi-Select */}
+                    {isAdmin && (
+                      <div className="mt-0.5 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedBulkDocIds.includes(doc.id)}
+                          onChange={() => handleToggleSelectDoc(doc.id)}
+                          className="w-4 h-4 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer"
+                        />
+                      </div>
+                    )}
                     <FileText size={16} className={`mt-0.5 flex-shrink-0 ${selectedDocId === doc.id ? 'text-[#003399]' : 'text-gray-400'}`} />
                     <div className="flex-1 min-w-0">
                       <h4 className={`text-sm font-medium truncate ${selectedDocId === doc.id ? 'text-[#003399]' : 'text-gray-800'}`}>

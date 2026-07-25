@@ -41,6 +41,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const [newPass, setNewPass] = useState('');
   const [msg, setMsg] = useState('');
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  const [selectedBulkChatIds, setSelectedBulkChatIds] = useState<string[]>([]);
   const [chatToDelete, setChatToDelete] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
@@ -169,11 +170,39 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     if (chatToDelete) {
       await StorageService.deleteChatSession(chatToDelete);
       setChatHistory(prev => prev.filter(chat => chat.id !== chatToDelete));
+      setSelectedBulkChatIds(prev => prev.filter(id => id !== chatToDelete));
       if (selectedChatId === chatToDelete) {
         setSelectedChatId(null);
       }
       setChatToDelete(null);
     }
+  };
+
+  const handleToggleSelectChat = (id: string) => {
+    setSelectedBulkChatIds(prev => 
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAllChats = (list: ChatSession[]) => {
+    if (selectedBulkChatIds.length === list.length && list.length > 0) {
+      setSelectedBulkChatIds([]);
+    } else {
+      setSelectedBulkChatIds(list.map(c => c.id));
+    }
+  };
+
+  const confirmBulkDeleteChats = async () => {
+    if (selectedBulkChatIds.length === 0) return;
+    if (!confirm(`คุณต้องการลบประวัติแชทที่เลือกทั้งหมด ${selectedBulkChatIds.length} รายการใช่หรือไม่?`)) return;
+
+    const filtered = chatHistory.filter(c => !selectedBulkChatIds.includes(c.id));
+    setChatHistory(filtered);
+    await StorageService.saveChatSessions(filtered);
+    if (selectedChatId && selectedBulkChatIds.includes(selectedChatId)) {
+      setSelectedChatId(null);
+    }
+    setSelectedBulkChatIds([]);
   };
 
   const handleToggleAdminMode = async () => {
@@ -260,7 +289,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
         
         {/* CHAT LIST */}
         <div className="p-5 border-b border-gray-100 bg-gray-50/50">
-          <div className="flex justify-between items-center mb-4">
+          <div className="flex justify-between items-center mb-3">
             <div className="flex items-center gap-2 text-[#003399] font-bold text-sm">
               <MessageSquare size={16} /> รายการแชททั้งหมด
             </div>
@@ -268,6 +297,31 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               <Download size={12} /> Excel
             </button>
           </div>
+
+          {/* Admin Multi-Select Action Bar for Chats */}
+          {chatHistory.length > 0 && (
+            <div className="mb-3 px-3 py-1.5 bg-slate-100 rounded-lg border border-slate-200 flex items-center justify-between text-xs">
+              <label className="flex items-center gap-2 cursor-pointer text-gray-700 font-semibold select-none">
+                <input
+                  type="checkbox"
+                  checked={selectedBulkChatIds.length === chatHistory.length && chatHistory.length > 0}
+                  onChange={() => handleSelectAllChats(chatHistory)}
+                  className="w-3.5 h-3.5 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer"
+                />
+                <span>เลือกทั้งหมด ({chatHistory.length})</span>
+              </label>
+
+              {selectedBulkChatIds.length > 0 && (
+                <button
+                  onClick={confirmBulkDeleteChats}
+                  className="px-2 py-0.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded text-[11px] flex items-center gap-1 shadow-sm transition-all cursor-pointer"
+                >
+                  <Trash2 size={12} />
+                  <span>ลบที่เลือก ({selectedBulkChatIds.length})</span>
+                </button>
+              )}
+            </div>
+          )}
           
           <div className="space-y-4">
             {/* Active Chats (30 Days or newer) */}
@@ -287,7 +341,15 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                           : 'bg-white border-gray-100 hover:border-gray-200 hover:bg-gray-50'
                       }`}
                     >
-                      <div className="overflow-hidden pr-2 flex-1">
+                      <div className="flex items-center gap-2.5 overflow-hidden pr-2 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={selectedBulkChatIds.includes(chat.id)}
+                          onChange={() => handleToggleSelectChat(chat.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-3.5 h-3.5 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer flex-shrink-0"
+                        />
+                        <div className="overflow-hidden flex-1">
                         <div className="flex items-center justify-between gap-1">
                           <p className={`text-xs font-semibold truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
                             {chat.title}
@@ -346,11 +408,20 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                             : 'bg-white border-gray-100 hover:border-gray-200 hover:bg-gray-50'
                         }`}
                       >
-                        <div className="overflow-hidden pr-2 flex-1">
-                          <p className={`text-xs font-medium truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
-                            {chat.title}
-                          </p>
-                          <p className="text-[10px] text-gray-400 mt-0.5">{chat.date} • {chat.id}</p>
+                        <div className="flex items-center gap-2.5 overflow-hidden pr-2 flex-1">
+                          <input
+                            type="checkbox"
+                            checked={selectedBulkChatIds.includes(chat.id)}
+                            onChange={() => handleToggleSelectChat(chat.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-3.5 h-3.5 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer flex-shrink-0"
+                          />
+                          <div className="overflow-hidden flex-1">
+                            <p className={`text-xs font-medium truncate ${selectedChatId === chat.id ? 'text-blue-800' : 'text-gray-800'}`}>
+                              {chat.title}
+                            </p>
+                            <p className="text-[10px] text-gray-400 mt-0.5">{chat.date} • {chat.id}</p>
+                          </div>
                         </div>
                         <button 
                           onClick={(e) => {

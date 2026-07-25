@@ -21,6 +21,7 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
   const [faqToDelete, setFaqToDelete] = useState<string | null>(null);
+  const [selectedBulkFaqIds, setSelectedBulkFaqIds] = useState<string[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isGeneratingTags, setIsGeneratingTags] = useState(false);
   const [expandedFaqs, setExpandedFaqs] = useState<Record<string, boolean>>({});
@@ -130,6 +131,7 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
       try {
         await StorageService.saveFaqs(updatedFaqs);
         setFaqs(updatedFaqs);
+        setSelectedBulkFaqIds(prev => prev.filter(id => id !== faqToDelete));
         setFaqToDelete(null);
         showToast('ลบ FAQ ออกจาก GCS สำเร็จ', 'success');
       } catch (error) {
@@ -137,6 +139,39 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
       } finally {
         setIsUploadingToGCS(false);
       }
+    }
+  };
+
+  const handleToggleSelectFaq = (id: string) => {
+    setSelectedBulkFaqIds(prev => 
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAllFilteredFaqs = (filteredList: FAQItem[]) => {
+    if (selectedBulkFaqIds.length === filteredList.length && filteredList.length > 0) {
+      setSelectedBulkFaqIds([]);
+    } else {
+      setSelectedBulkFaqIds(filteredList.map(f => f.id));
+    }
+  };
+
+  const confirmBulkDeleteFaqs = async () => {
+    if (selectedBulkFaqIds.length === 0) return;
+    if (!confirm(`คุณต้องการลบ FAQ ที่เลือกทั้งหมด ${selectedBulkFaqIds.length} รายการใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`)) return;
+
+    setIsUploadingToGCS(true);
+    const updatedFaqs = faqs.filter(f => !selectedBulkFaqIds.includes(f.id));
+
+    try {
+      await StorageService.saveFaqs(updatedFaqs);
+      setFaqs(updatedFaqs);
+      showToast(`ลบ FAQ ${selectedBulkFaqIds.length} รายการออกจาก GCS สำเร็จ`, 'success');
+      setSelectedBulkFaqIds([]);
+    } catch (error) {
+      showToast('เกิดข้อผิดพลาดในการลบข้อมูล FAQ', 'error');
+    } finally {
+      setIsUploadingToGCS(false);
     }
   };
 
@@ -245,6 +280,31 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
           </button>
         )}
       </div>
+
+      {/* Admin Multi-Select Action Bar for FAQ */}
+      {isAdmin && filteredFaqs.length > 0 && !showCreateForm && (
+        <div className="bg-slate-50 rounded-xl border border-gray-200 px-4 py-2.5 flex items-center justify-between text-xs flex-shrink-0">
+          <label className="flex items-center gap-2 cursor-pointer text-gray-700 font-semibold select-none">
+            <input
+              type="checkbox"
+              checked={selectedBulkFaqIds.length === filteredFaqs.length && filteredFaqs.length > 0}
+              onChange={() => handleSelectAllFilteredFaqs(filteredFaqs)}
+              className="w-4 h-4 text-[#003399] rounded border-gray-300 focus:ring-blue-500 cursor-pointer"
+            />
+            <span>เลือกทั้งหมด ({filteredFaqs.length} รายการ FAQ)</span>
+          </label>
+
+          {selectedBulkFaqIds.length > 0 && (
+            <button
+              onClick={confirmBulkDeleteFaqs}
+              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            >
+              <Trash2 size={14} />
+              <span>ลบ FAQ ที่เลือก ({selectedBulkFaqIds.length})</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Content Area */}
       {showCreateForm ? (
