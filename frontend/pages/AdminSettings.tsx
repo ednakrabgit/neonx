@@ -290,8 +290,8 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
         {/* CHAT LIST */}
         <div className="p-5 border-b border-gray-100 bg-gray-50/50">
           <div className="flex justify-between items-center mb-3">
-            <div className="flex items-center gap-2 text-[#003399] font-bold text-sm">
-              <MessageSquare size={16} /> รายการแชททั้งหมด
+            <div className="flex items-center gap-2 text-[#0033A2] font-bold text-sm">
+              <MessageSquare size={16} className="text-[#0033A2]" /> รายการแชททั้งหมด
             </div>
             <button className="border border-emerald-500 bg-white text-emerald-600 px-3 py-1 rounded text-xs font-semibold flex items-center gap-1 hover:bg-emerald-50 shadow-sm transition-colors">
               <Download size={12} /> Excel

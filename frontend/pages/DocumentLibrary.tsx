@@ -1608,9 +1608,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
           {isAdmin && (
             <button 
               onClick={handleCreateNew}
-              className="text-[#003399] text-sm font-medium flex items-center gap-1 hover:underline"
+              className="text-[#0033A2] text-sm font-semibold flex items-center gap-1 hover:underline cursor-pointer"
             >
-              <Plus size={14} /> นำเข้าเอกสาร
+              <Plus size={14} className="text-[#FCAF17]" /> นำเข้าเอกสาร
             </button>
           )}
         </div>
@@ -1623,7 +1623,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="ค้นหาชื่อ แฟ้ม ทฤษฎี หรือหัวข้อ..." 
-              className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2]"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -1631,10 +1631,10 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
               <span 
                 key={cat}
                 onClick={() => setActiveCategory(cat)}
-                className={`px-3 py-1 text-[11px] rounded-full cursor-pointer transition-colors border ${
+                className={`px-3 py-1 text-[11px] rounded-full cursor-pointer transition-colors border font-medium ${
                   activeCategory === cat 
-                    ? 'bg-[#003399] text-white border-[#003399]' 
-                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                    ? 'bg-[#0033A2] text-white border-[#0033A2] shadow-xs' 
+                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-blue-50 hover:text-[#0033A2]'
                 }`}
               >
                 {cat}

@@ -109,50 +109,51 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="bg-[#011b4d] text-gray-400 text-[10px] sm:text-xs py-1.5 sm:py-3 flex-shrink-0">
+      <footer className="bg-[#011B4D] text-gray-300 text-[10px] sm:text-xs py-2 sm:py-3 flex-shrink-0 border-t border-[#FCAF17]/40">
         <div className="w-full max-w-[1400px] mx-auto px-3 sm:px-4 flex justify-between items-center gap-2">
-          <div className="font-semibold text-white tracking-wider truncate">
-            THE VIRIYAH INSURANCE <span className="hidden sm:inline text-gray-400 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span>
+          <div className="font-bold text-white tracking-wider truncate">
+            THE VIRIYAH INSURANCE <span className="hidden sm:inline text-gray-300 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span>
           </div>
           <div className="text-right text-[9px] sm:text-xs flex-shrink-0">
-            <p className="hidden sm:block">ระบบนี้พัฒนาขึ้นเพื่อตัวแทน นายหน้า บมจ.วิริยะประกันภัย สำหรับการศึกษาและสนับสนุนคลังความรู้การเรียน</p>
-            <p>© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน)</p>
+            <p className="hidden sm:block text-[#FCAF17] font-semibold">"ความเป็นธรรม คือ นโยบาย"</p>
+            <p className="text-gray-400">© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน)</p>
           </div>
         </div>
       </footer>
 
       {/* Login Modal */}
       {showLoginModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm border border-gray-200">
-            <h3 className="text-lg font-bold text-[#012b70] mb-4">เข้าสู่ระบบ Admin</h3>
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-1">รหัสผ่าน</label>
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm border border-slate-200 animate-fade-in">
+            <div className="flex items-center gap-2 mb-4 text-[#0033A2]">
+              <div className="w-8 h-8 rounded-lg bg-[#0033A2] text-[#FCAF17] font-bold flex items-center justify-center text-sm border border-[#FCAF17]">
+                V
+              </div>
+              <h3 className="text-lg font-bold text-[#0033A2]">เข้าสู่ระบบ Admin</h3>
+            </div>
+            <div className="mb-5">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">รหัสผ่านเจ้าหน้าที่</label>
               <input
                 type="password"
                 value={loginInput}
                 onChange={(e) => setLoginInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2] text-sm"
                 placeholder="กรอกรหัสผ่าน..."
                 autoFocus
               />
-              {loginError && <p className="text-red-500 text-xs mt-1">{loginError}</p>}
+              {loginError && <p className="text-red-500 text-xs mt-1.5 font-medium">{loginError}</p>}
             </div>
             <div className="flex justify-end gap-2">
               <button 
-                onClick={() => {
-                  setShowLoginModal(false); 
-                  setLoginError(''); 
-                  setLoginInput('');
-                }} 
-                className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium transition-colors"
+                onClick={() => { setShowLoginModal(false); setLoginError(''); }}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-medium transition-colors"
               >
                 ยกเลิก
               </button>
               <button 
-                onClick={handleLogin} 
-                className="px-4 py-2 bg-[#003399] text-white rounded-lg text-sm font-medium hover:bg-blue-800 transition-colors"
+                onClick={handleLogin}
+                className="px-5 py-2 bg-[#0033A2] hover:bg-[#002880] text-white rounded-xl text-sm font-semibold shadow-md transition-all cursor-pointer"
               >
                 เข้าสู่ระบบ
               </button>

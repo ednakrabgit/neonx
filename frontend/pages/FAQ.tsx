@@ -273,9 +273,9 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
         {isAdmin && (
           <button 
             onClick={handleCreateNew}
-            className="bg-[#003399] text-white px-5 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-blue-800 transition-colors whitespace-nowrap"
+            className="bg-[#0033A2] hover:bg-[#002880] text-white px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all shadow-md whitespace-nowrap cursor-pointer border border-[#FCAF17]/30"
           >
-            <Plus size={16} />
+            <Plus size={16} className="text-[#FCAF17]" />
             สร้างคู่มือ FAQ ใหม่
           </button>
         )}

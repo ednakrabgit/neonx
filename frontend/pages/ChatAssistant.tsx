@@ -597,14 +597,14 @@ ${docContext}
       )}
 
       {/* Chat Header */}
-      <div className="px-3 py-2.5 sm:px-6 sm:py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50 flex-wrap gap-2 flex-shrink-0">
+      <div className="px-3 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 flex-wrap gap-2 flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#003399] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-            <Bot size={18} className="sm:w-5 sm:h-5" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#0033A2] border border-[#FCAF17]/40 flex items-center justify-center text-[#FCAF17] shadow-sm flex-shrink-0">
+            <Bot size={18} className="sm:w-5 sm:h-5 text-[#FCAF17]" />
           </div>
           <div>
-            <h2 className="font-semibold text-xs sm:text-base text-gray-800">ศูนย์ฝึกฯ วิริยะประกันภัย</h2>
-            <p className="text-[10px] sm:text-xs text-gray-500">ระบบผู้ช่วยสำหรับตัวแทน/นายหน้า</p>
+            <h2 className="font-bold text-xs sm:text-base text-[#011B4D]">ศูนย์ฝึกอบรมฯ วิริยะประกันภัย</h2>
+            <p className="text-[10px] sm:text-xs text-slate-500 font-medium">ระบบผู้ช่วย AI ประจำศูนย์ฝึกและพัฒนานักประกันภัย</p>
           </div>
         </div>
 
@@ -642,15 +642,15 @@ ${docContext}
               {/* Message Bubble Row */}
               <div className={`flex gap-2 sm:gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                 <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${
-                  msg.role === 'user' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600 font-bold'
+                  msg.role === 'user' ? 'bg-[#FCAF17]/20 text-[#011B4D] border border-[#FCAF17]' : 'bg-[#0033A2] text-[#FCAF17] font-bold shadow-sm'
                 }`}>
-                  {msg.role === 'user' ? <User size={14} className="sm:w-4 sm:h-4" /> : <Bot size={14} className="sm:w-4 sm:h-4" />}
+                  {msg.role === 'user' ? <User size={14} className="sm:w-4 sm:h-4 text-[#011B4D]" /> : <Bot size={14} className="sm:w-4 sm:h-4 text-[#FCAF17]" />}
                 </div>
                 
                 <div className={`max-w-[95%] sm:max-w-[88%] md:max-w-[85%] rounded-2xl px-4 py-2.5 sm:px-6 sm:py-3.5 shadow-sm ${
                   msg.role === 'user' 
-                    ? 'bg-[#003399] text-white rounded-tr-sm' 
-                    : 'bg-white border border-gray-100 text-gray-700 rounded-tl-sm'
+                    ? 'bg-[#0033A2] text-white rounded-tr-sm border border-[#0033A2]' 
+                    : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
                 }`}>
                   <div className="whitespace-pre-wrap text-xs sm:text-[15px] leading-relaxed break-words">
                     {formatText(msg.text)}
@@ -780,7 +780,7 @@ ${docContext}
                           <button 
                             key={idx}
                             onClick={() => handleSuggestionClick(suggestion)}
-                            className="bg-white text-blue-700 border border-blue-200 px-3.5 py-1.5 rounded-full text-xs font-medium hover:bg-blue-50 hover:border-blue-400 shadow-sm transition-all hover:scale-105 active:scale-95 text-left"
+                            className="bg-white text-[#0033A2] border border-blue-200 hover:border-[#FCAF17] hover:bg-blue-50/80 px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-sm transition-all hover:scale-105 active:scale-95 text-left cursor-pointer"
                           >
                             💡 {suggestion}
                           </button>
@@ -796,14 +796,14 @@ ${docContext}
         })}
         {isLoading && (
           <div className="flex gap-4 animate-fade-in">
-            <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0 mt-1">
+            <div className="w-8 h-8 rounded-full bg-[#0033A2] text-[#FCAF17] flex items-center justify-center flex-shrink-0 mt-1 shadow-sm">
               <Bot size={16} />
             </div>
-            <div className="bg-white border border-gray-100 rounded-2xl rounded-tl-sm px-5 py-4 shadow-sm flex gap-2 items-center">
-              <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
-              <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
-              <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
-              <span className="text-xs text-blue-600 font-semibold ml-2">กำลังประมวลผลคำตอบ...</span>
+            <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-5 py-4 shadow-sm flex gap-2 items-center">
+              <div className="w-2.5 h-2.5 bg-[#0033A2] rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+              <div className="w-2.5 h-2.5 bg-[#0033A2] rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+              <div className="w-2.5 h-2.5 bg-[#FCAF17] rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+              <span className="text-xs text-[#0033A2] font-semibold ml-2">กำลังประมวลผลคำตอบ...</span>
             </div>
           </div>
         )}
@@ -823,7 +823,7 @@ ${docContext}
           <button
             type="button"
             onClick={scrollToTop}
-            className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-[#0033A2] border-2 border-[#0033A2] hover:border-[#FCAF17] shadow-xl hover:bg-blue-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
             title="เลื่อนไปด้านบนสุด (Top)"
           >
             <ArrowUp size={18} className="stroke-[2.5] sm:w-[22px] sm:h-[22px]" />
@@ -831,7 +831,7 @@ ${docContext}
           <button
             type="button"
             onClick={() => scrollToBottom(true)}
-            className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-[#0033A2] border-2 border-[#0033A2] hover:border-[#FCAF17] shadow-xl hover:bg-blue-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
             title="เลื่อนไปด้านล่างสุด (Bottom)"
           >
             <ArrowDown size={18} className="stroke-[2.5] sm:w-[22px] sm:h-[22px]" />
@@ -840,7 +840,7 @@ ${docContext}
       </div>
 
       {/* Input Area */}
-      <div className="p-2 sm:p-4 bg-white border-t border-gray-100 space-y-1.5 sm:space-y-2 flex-shrink-0">
+      <div className="p-2 sm:p-4 bg-white border-t border-slate-200 space-y-1.5 sm:space-y-2 flex-shrink-0">
         {isAdminMode && (
           <div className="text-[11px] sm:text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg border border-emerald-200 font-semibold flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
@@ -853,28 +853,28 @@ ${docContext}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={isAdminMode ? "พิมพ์ข้อความถึงเจ้าหน้าที่..." : "พิมพ์คำถามที่นี่ เช่น เกณฑ์การสอบผ่าน..."}
-            className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-3 pr-14 sm:pr-24 py-2.5 sm:py-3.5 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none text-xs sm:text-[15px]"
+            placeholder={isAdminMode ? "พิมพ์ข้อความถึงเจ้าหน้าที่..." : "พิมพ์คำถามของคุณที่นี่ เช่น ต่อใบอนุญาตใช้เอกสารอะไรบ้าง?, ค่าธรรมเนียมต่อใบอนุญาต..."}
+            className="w-full bg-slate-50/80 border border-slate-300 rounded-xl pl-3 pr-14 sm:pr-24 py-2.5 sm:py-3.5 focus:outline-none focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2] resize-none text-xs sm:text-[15px]"
             rows={1}
             style={{ minHeight: '44px', maxHeight: '120px' }}
           />
           <div className="absolute right-1.5 sm:right-2 flex items-center gap-1.5 sm:gap-2">
-            <span className="hidden sm:inline text-xs text-gray-400 font-medium mr-1">Enter</span>
+            <span className="hidden sm:inline text-xs text-slate-400 font-medium mr-1">Enter</span>
             <button 
               onClick={() => handleSend()}
               disabled={!input.trim() || isLoading}
-              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
-                isAdminMode ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#003399] hover:bg-blue-800'
+              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md ${
+                isAdminMode ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#0033A2] hover:bg-[#002880] text-white border border-[#FCAF17]/30'
               }`}
             >
               <Send size={16} className="ml-0.5 sm:w-[18px] sm:h-[18px]" />
             </button>
           </div>
         </div>
-        <div className="text-center mt-1 sm:mt-3">
-          <p className="text-[10px] sm:text-[11px] text-gray-400 flex items-center justify-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
-            บมจ.วิริยะประกันภัย ศูนย์อบรมและสัมมนา AI Real-time
+        <div className="text-center mt-1 sm:mt-2.5">
+          <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium flex items-center justify-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#FCAF17]"></span>
+            บริษัท วิริยะประกันภัย จำกัด (มหาชน) • "ความเป็นธรรม คือ นโยบาย"
           </p>
         </div>
       </div>
