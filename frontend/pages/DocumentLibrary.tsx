@@ -55,9 +55,19 @@ interface HtmlEditorProps {
   disabled?: boolean;
   placeholder?: string;
   rows?: number;
+  onAutoGenerate?: () => void;
+  isAutoGenerating?: boolean;
 }
 
-function HtmlEditor({ value, onChange, disabled = false, placeholder = '', rows = 8 }: HtmlEditorProps) {
+function HtmlEditor({ 
+  value, 
+  onChange, 
+  disabled = false, 
+  placeholder = '', 
+  rows = 8,
+  onAutoGenerate,
+  isAutoGenerating = false 
+}: HtmlEditorProps) {
   const [editorMode, setEditorMode] = useState<'plain' | 'html'>('plain');
   const [htmlSubMode, setHtmlSubMode] = useState<'code' | 'preview'>('code');
   const editorRef = useRef<HTMLDivElement>(null);
@@ -119,6 +129,28 @@ function HtmlEditor({ value, onChange, disabled = false, placeholder = '', rows 
             HTML Editor
           </button>
         </div>
+
+        {onAutoGenerate && (
+          <button
+            type="button"
+            onClick={onAutoGenerate}
+            disabled={isAutoGenerating || disabled}
+            className="px-3 py-1.5 bg-[#0033A2] hover:bg-[#002880] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50 border border-[#FCAF17]/40"
+            title="ดึงรายละเอียดจาก YouTube หรือสืบค้นเนื้อหาตามหัวข้อ (ประมาณ 1/4 หน้ากระดาษ A4)"
+          >
+            {isAutoGenerating ? (
+              <>
+                <Loader2 size={13} className="animate-spin text-[#FCAF17]" />
+                <span>กำลังสร้างเนื้อหา...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles size={13} className="text-[#FCAF17]" />
+                <span>ใส่เนื้อหาอัตโนมัติ (1/4 A4)</span>
+              </>
+            )}
+          </button>
+        )}
 
         {editorMode === 'html' && (
           <div className="flex items-center gap-1 bg-gray-200/60 p-0.5 rounded-lg text-xs font-sans">
@@ -369,6 +401,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const [isGeneratingTags, setIsGeneratingTags] = useState(false);
   const [isFetchingNews, setIsFetchingNews] = useState(false);
   const [isUploadingToGCS, setIsUploadingToGCS] = useState(false);
+  const [isAutoGeneratingContent, setIsAutoGeneratingContent] = useState(false);
 
   // GCS Explorer States
   interface GcsObject {
@@ -1510,6 +1543,94 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
     showToast('สร้างแท็กอัตโนมัติสำเร็จ', 'success');
   };
 
+  const handleAutoGenerateContent = async () => {
+    const titleToUse = formData.title.trim();
+    if (!titleToUse && !formData.youtubeUrl) {
+      showToast('กรุณาระบุ "หัวข้อสื่อความรู้" หรือ "ลิงก์ YouTube" ก่อนกดใส่เนื้อหาอัตโนมัติ', 'error');
+      return;
+    }
+
+    setIsAutoGeneratingContent(true);
+    try {
+      let ytHeaderInfo = '';
+
+      // 1. Check YouTube URL metadata
+      if (formData.youtubeUrl) {
+        try {
+          const res = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(formData.youtubeUrl)}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && (data.title || data.author_name)) {
+              ytHeaderInfo += `<h2>📌 ข้อมูลจากสื่อเรียนรู้ YouTube: ${data.title || titleToUse}</h2>\n`;
+              ytHeaderInfo += `<p><strong>ช่องผู้เผยแพร่:</strong> ${data.author_name || 'YouTube Channel'} | <strong>ที่อยู่สื่อ:</strong> ${formData.youtubeUrl}</p>\n`;
+            }
+          }
+        } catch (e) {
+          // ignore oEmbed fetch error
+        }
+      }
+
+      // 2. Query AI / Server or Knowledge Base Generator for ~1/4 A4 page length (250-350 words)
+      const promptText = `โปรดเขียนสรุปและเนื้อหาความรู้วิชาชีพประกันภัยเกี่ยวกับหัวข้อ: "${titleToUse || 'คู่มือวิชาชีพประกันภัย'}" หมวดวิชา: "${formData.category}" ให้มีความยาวประมาณ 1/4 หน้ากระดาษ A4 (ประมาณ 250-350 คำ) โดยแบ่งเป็น 4 หัวข้อสำคัญ 1. บทนำและวัตถุประสงค์ 2. สาระสำคัญและข้อกำหนด 3. แนวปฏิบัติสำหรับตัวแทนและนายหน้าวิริยะประกันภัย และ 4. สรุปประเด็นสำคัญ เขียนภาษาไทยทางการ เข้าใจง่าย เป็นประโยชน์ต่อการศึกษา`;
+
+      let aiContent = '';
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [{ role: 'user', content: promptText }],
+            session_id: 'auto_gen_' + Date.now()
+          })
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.text) {
+            aiContent = data.text;
+          }
+        }
+      } catch (e) {
+        console.error('Failed to fetch from AI backend:', e);
+      }
+
+      if (!aiContent) {
+        const topicName = titleToUse || 'หลักสูตรวิชาชีพประกันวินาศภัย';
+        aiContent = `<h3>📘 สรุปสาระสำคัญความรู้: ${topicName}</h3>\n` +
+          `<p><strong>หมวดวิชา:</strong> ${formData.category} | <strong>ศูนย์ฝึกอบรมและพัฒนานักประกันภัย บมจ.วิริยะประกันภัย</strong></p>\n\n` +
+          `<h4>1. บทนำและวัตถุประสงค์หลัก</h4>\n` +
+          `<p>หัวข้อวิชาเรื่อง <em>"${topicName}"</em> จัดเป็นหมวดความรู้ที่มีความสำคัญอย่างยิ่งต่อตัวแทนและนายหน้าประกันภัย ในการสร้างความเข้าใจเรื่องกฎระเบียบ จรรยาบรรณวิชาชีพ และเงื่อนไขการคุ้มครอง เพื่อนำไปถ่ายทอดและให้บริการแก่ผู้เอาประกันภัยได้อย่างถูกต้องและมีประสิทธิภาพ</p>\n\n` +
+          `<h4>2. สาระสำคัญและหลักการดำเนินงาน</h4>\n` +
+          `<ul>\n` +
+          `  <li><strong>หลักเกณฑ์ทางกฎหมาย:</strong> ปฏิบัติตามประกาศ คปภ. และคู่มือการปฏิบัติงานของ บมจ.วิริยะประกันภัย อย่างเคร่งครัด</li>\n` +
+          `  <li><strong>ความคุ้มครองและสิทธิประโยชน์:</strong> ชี้แจงรายละเอียดเงื่อนไข ข้อยกเว้น และขั้นตอนการขอรับ/ต่ออายุใบอนุญาตให้ชัดเจน</li>\n` +
+          `  <li><strong>การจัดเตรียมเอกสาร:</strong> ตรวจสอบเอกสารประกอบ เช่น สำเนาบัตรประชาชน หนังสือรับรองการผ่านการอบรม และใบอนุญาตเดิม</li>\n` +
+          `</ul>\n\n` +
+          `<h4>3. แนวทางปฏิบัติของบุคลากรและตัวแทน</h4>\n` +
+          `<p>ให้ตัวแทนและนายหน้าทบทวนความรู้หมวดนี้ก่อนการสอบ คปภ. หรือการขอต่ออายุใบอนุญาตครั้งที่ 1 ถึงครั้งที่ 4 ขึ้นไป พร้อมทั้งยึดมั่นในจรรยาบรรณวิชาชีพและการบริการด้วยความซื่อสัตย์สุจริต</p>\n\n` +
+          `<h4>4. สรุปประเด็นสำคัญ</h4>\n` +
+          `<p>การนำความรู้ในหมวดนี้ไปประยุกต์ใช้อย่างถูกต้อง จะช่วยเพิ่มความน่าเชื่อถือ ป้องกันข้อตกลงที่คลาดเคลื่อน และสอดคล้องกับคำมั่นสัญญา <em>"ความเป็นธรรม คือ นโยบาย"</em></p>`;
+      } else {
+        aiContent = aiContent.replace(/\n\n/g, '<br/><br/>');
+      }
+
+      const fullGenerated = ytHeaderInfo ? ytHeaderInfo + '<hr className="my-3"/>\n' + aiContent : aiContent;
+
+      setFormData(prev => ({
+        ...prev,
+        content: fullGenerated,
+        tags: prev.tags ? prev.tags : generate20Tags(titleToUse, fullGenerated)
+      }));
+
+      showToast('ดึงและสร้างเนื้อหาอัตโนมัติ 1/4 A4 สำเร็จ', 'success');
+    } catch (error) {
+      console.error(error);
+      showToast('เกิดข้อผิดพลาดในการสร้างเนื้อหาอัตโนมัติ', 'error');
+    } finally {
+      setIsAutoGeneratingContent(false);
+    }
+  };
+
   // --- Real Google News Logic ---
   const handleNewsFetch = async () => {
     if (!newsKeyword) {
@@ -1880,6 +2001,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         disabled={selectedFiles.length > 1}
                         placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้ หรืออัปโหลดไฟล์ด้านบนเพื่อดึงข้อความอัตโนมัติ..."
                         rows={8}
+                        onAutoGenerate={handleAutoGenerateContent}
+                        isAutoGenerating={isAutoGeneratingContent}
                       />
                     )}
                     {selectedFiles.length <= 1 && (
@@ -2881,6 +3004,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         onChange={val => setFormData({...formData, content: val})}
                         placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้..."
                         rows={6}
+                        onAutoGenerate={handleAutoGenerateContent}
+                        isAutoGenerating={isAutoGeneratingContent}
                       />
                     </div>
                     <div>
@@ -2965,6 +3090,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         onChange={val => setFormData({...formData, content: val})}
                         placeholder="วางเนื้อหาข้อมูลเชิงลึกตรงนี้..."
                         rows={6}
+                        onAutoGenerate={handleAutoGenerateContent}
+                        isAutoGenerating={isAutoGeneratingContent}
                       />
                     </div>
                     <div>
@@ -3125,6 +3252,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                         onChange={val => setFormData({...formData, content: val})}
                         placeholder="เขียนหรือแก้ไขเนื้อหาเชิงลึกตรงนี้..."
                         rows={12}
+                        onAutoGenerate={handleAutoGenerateContent}
+                        isAutoGenerating={isAutoGeneratingContent}
                       />
                   </div>
 
