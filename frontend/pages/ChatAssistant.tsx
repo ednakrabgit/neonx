@@ -647,12 +647,12 @@ ${docContext}
                   {msg.role === 'user' ? <User size={14} className="sm:w-4 sm:h-4" /> : <Bot size={14} className="sm:w-4 sm:h-4" />}
                 </div>
                 
-                <div className={`max-w-[88%] sm:max-w-[75%] rounded-2xl px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-sm ${
+                <div className={`max-w-[95%] sm:max-w-[88%] md:max-w-[85%] rounded-2xl px-4 py-2.5 sm:px-6 sm:py-3.5 shadow-sm ${
                   msg.role === 'user' 
                     ? 'bg-[#003399] text-white rounded-tr-sm' 
                     : 'bg-white border border-gray-100 text-gray-700 rounded-tl-sm'
                 }`}>
-                  <div className="whitespace-pre-wrap text-xs sm:text-[15px] leading-relaxed">
+                  <div className="whitespace-pre-wrap text-xs sm:text-[15px] leading-relaxed break-words">
                     {formatText(msg.text)}
                   </div>
                   
