@@ -95,21 +95,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-100">
+    <div className="h-screen flex flex-col bg-gray-100 overflow-hidden">
       <Header 
         isAdmin={isAdmin} 
         onUserClick={() => isAdmin ? handleLogout() : setShowLoginModal(true)} 
       />
       
-      <main className="flex-1 max-w-[1400px] w-full mx-auto p-4 flex flex-col gap-4">
+      <main className="flex-1 min-h-0 max-w-[1400px] w-full mx-auto p-4 flex flex-col gap-4 overflow-hidden">
         <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} isAdmin={isAdmin} />
         
-        <div className="flex-1 flex flex-col">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {renderContent()}
         </div>
       </main>
 
-      <footer className="bg-[#011b4d] text-gray-400 text-xs py-4 mt-auto">
+      <footer className="bg-[#011b4d] text-gray-400 text-xs py-3 flex-shrink-0">
         <div className="w-full max-w-[1400px] mx-auto px-4 flex justify-between items-center">
           <div className="font-semibold text-white tracking-wider">THE VIRIYAH INSURANCE <span className="text-gray-400 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span></div>
           <div className="text-right">

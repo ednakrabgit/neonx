@@ -249,7 +249,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const archivedChats = chatHistory.filter(chat => isOlderThan30Days(chat.date));
 
   return (
-    <div className="flex-1 flex gap-4 h-full overflow-hidden relative font-sans">
+    <div className="flex-1 min-h-0 flex gap-4 h-full overflow-hidden relative font-sans">
       {/* Left Sidebar - Chat List & Settings */}
       <div className="w-80 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-y-auto flex-shrink-0">
         
@@ -447,11 +447,11 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
       </div>
 
       {/* Right Content Area - Chat History & Admin Takeover Viewer */}
-      <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative">
+      <div className="flex-1 min-h-0 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative">
         {selectedChat ? (
           <>
             {/* Header with Admin Takeover Toggle */}
-            <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center flex-wrap gap-3">
+            <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center flex-wrap gap-3 flex-shrink-0">
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-semibold text-gray-800 text-base">{selectedChat.title}</h3>
@@ -485,11 +485,11 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               </div>
             </div>
 
-            {/* Chat Messages */}
+            {/* Chat Messages Area Container */}
             <div 
               ref={chatContainerRef}
               onScroll={handleScroll}
-              className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
+              className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
             >
               <div ref={chatTopRef} />
               {selectedChat.messages.map((msg, idx) => (
@@ -559,30 +559,30 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 </div>
               ))}
               <div ref={chatBottomRef} />
-            </div>
 
-            {/* Floating Navigation Controls (Top & Bottom Icons positioned CLEARLY above input area) */}
-            <div className="absolute bottom-28 right-6 z-40 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={scrollToTop}
-                className="w-10 h-10 rounded-full bg-white text-emerald-700 border-2 border-emerald-300 shadow-xl hover:bg-emerald-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
-                title="เลื่อนไปด้านบนสุด (Top)"
-              >
-                <ArrowUp size={20} className="stroke-[2.5]" />
-              </button>
-              <button
-                type="button"
-                onClick={scrollToBottomExplicit}
-                className="w-10 h-10 rounded-full bg-white text-emerald-700 border-2 border-emerald-300 shadow-xl hover:bg-emerald-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
-                title="เลื่อนไปด้านล่างสุด (Bottom)"
-              >
-                <ArrowDown size={20} className="stroke-[2.5]" />
-              </button>
+              {/* Sticky Floating Navigation Controls (Stuck to bottom right inside messages viewport) */}
+              <div className="sticky bottom-4 float-right z-40 flex flex-col gap-2 ml-auto pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={scrollToTop}
+                  className="w-10 h-10 rounded-full bg-white text-emerald-700 border-2 border-emerald-400 shadow-xl hover:bg-emerald-50 hover:border-emerald-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+                  title="เลื่อนไปด้านบนสุด (Top)"
+                >
+                  <ArrowUp size={22} className="stroke-[2.5]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={scrollToBottomExplicit}
+                  className="w-10 h-10 rounded-full bg-white text-emerald-700 border-2 border-emerald-400 shadow-xl hover:bg-emerald-50 hover:border-emerald-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+                  title="เลื่อนไปด้านล่างสุด (Bottom)"
+                >
+                  <ArrowDown size={22} className="stroke-[2.5]" />
+                </button>
+              </div>
             </div>
 
             {/* Admin Response & Input Box */}
-            <div className="p-4 bg-white border-t border-gray-200">
+            <div className="p-4 bg-white border-t border-gray-200 flex-shrink-0">
               {selectedChat.adminMode ? (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">

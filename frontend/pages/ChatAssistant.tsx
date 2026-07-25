@@ -567,7 +567,7 @@ ${docContext}
   };
 
   return (
-    <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative">
+    <div className="flex-1 min-h-0 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative">
       
       {/* Toast Notification */}
       {toastMsg && (
@@ -578,7 +578,7 @@ ${docContext}
       )}
 
       {/* Chat Header */}
-      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50 flex-wrap gap-2">
+      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50 flex-wrap gap-2 flex-shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-[#003399] flex items-center justify-center text-white shadow-sm">
             <Bot size={20} />
@@ -598,11 +598,11 @@ ${docContext}
         )}
       </div>
 
-      {/* Messages Area */}
+      {/* Messages Area Container */}
       <div 
         ref={chatContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
+        className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
       >
         <div ref={messagesTopRef} />
         {messages.map((msg) => (
@@ -778,30 +778,30 @@ ${docContext}
         )}
 
         <div ref={messagesEndRef} />
-      </div>
 
-      {/* Floating Navigation Controls (Top & Bottom Icons positioned CLEARLY above the input area) */}
-      <div className="absolute bottom-28 right-6 z-40 flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={scrollToTop}
-          className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-300 shadow-xl hover:bg-blue-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
-          title="เลื่อนไปด้านบนสุด (Top)"
-        >
-          <ArrowUp size={20} className="stroke-[2.5]" />
-        </button>
-        <button
-          type="button"
-          onClick={() => scrollToBottom(true)}
-          className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-300 shadow-xl hover:bg-blue-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
-          title="เลื่อนไปด้านล่างสุด (Bottom)"
-        >
-          <ArrowDown size={20} className="stroke-[2.5]" />
-        </button>
+        {/* Sticky Floating Navigation Controls (Stuck to bottom right inside messages viewport) */}
+        <div className="sticky bottom-4 float-right z-40 flex flex-col gap-2 ml-auto pointer-events-auto">
+          <button
+            type="button"
+            onClick={scrollToTop}
+            className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+            title="เลื่อนไปด้านบนสุด (Top)"
+          >
+            <ArrowUp size={22} className="stroke-[2.5]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToBottom(true)}
+            className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+            title="เลื่อนไปด้านล่างสุด (Bottom)"
+          >
+            <ArrowDown size={22} className="stroke-[2.5]" />
+          </button>
+        </div>
       </div>
 
       {/* Input Area */}
-      <div className="p-4 bg-white border-t border-gray-100 space-y-2">
+      <div className="p-4 bg-white border-t border-gray-100 space-y-2 flex-shrink-0">
         {isAdminMode && (
           <div className="text-xs text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 font-semibold flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
