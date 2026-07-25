@@ -70,7 +70,12 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     // Listen for storage events (cross-tab sync)
     const handleStorageChange = async () => {
       const sessions = await StorageService.getChatSessions();
-      setChatHistory(sessions);
+      setChatHistory(prev => {
+        if (JSON.stringify(prev) !== JSON.stringify(sessions)) {
+          return sessions;
+        }
+        return prev;
+      });
     };
 
     window.addEventListener('storage', handleStorageChange);
@@ -96,11 +101,14 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     setIsUserScrolledUp(false);
   }, [selectedChatId]);
 
-  // Smart Auto-Scroll Effect
+  // Smart Auto-Scroll Effect ONLY when forceScrollRef is true
   useEffect(() => {
-    if (forceScrollRef.current || !isUserScrolledUp) {
-      scrollToBottomExplicit();
-      forceScrollRef.current = false;
+    if (forceScrollRef.current) {
+      const timer = setTimeout(() => {
+        scrollToBottomExplicit();
+        forceScrollRef.current = false;
+      }, 60);
+      return () => clearTimeout(timer);
     }
   }, [chatHistory]);
 
@@ -112,9 +120,6 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   };
 
   const scrollToBottomExplicit = () => {
-    forceScrollRef.current = true;
-    setIsUserScrolledUp(false);
-
     if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
       chatContainerRef.current.scrollTo({

@@ -144,20 +144,23 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
       if (session) {
         setIsAdminMode(!!session.adminMode);
         if (session.messages && session.messages.length > 0) {
-          const syncedMsgs: Message[] = session.messages.map((m, idx) => ({
-            id: `msg-${idx}-${m.time}`,
-            role: m.role,
-            text: m.text,
-            timestamp: new Date(),
-            attachment: m.attachment
-          }));
-          
           setMessages(prev => {
             const firstGreeting = prev[0]?.id === '1' ? [prev[0]] : [];
-            if (syncedMsgs.length >= prev.length - (prev[0]?.id === '1' ? 1 : 0)) {
+            const currentNonGreetingCount = prev.length - (prev[0]?.id === '1' ? 1 : 0);
+            
+            // Only update array reference if NEW messages were actually added!
+            if (session.messages.length > currentNonGreetingCount) {
+              const syncedMsgs: Message[] = session.messages.map((m, idx) => ({
+                id: `msg-${idx}-${m.time}`,
+                role: m.role,
+                text: m.text,
+                timestamp: new Date(),
+                attachment: m.attachment
+              }));
+              forceScrollRef.current = true;
               return [...firstGreeting, ...syncedMsgs];
             }
-            return prev;
+            return prev; // Keeps exact same state reference, preventing unwanted re-renders/scroll jumps
           });
         }
       }
@@ -174,7 +177,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     window.addEventListener('iptc_chat_updated', handleStorageChange);
 
     // 2-second interval polling for cross-device sync
-    const interval = setInterval(handleStorageChange, 2000);
+    const interval = setInterval(syncSession, 2000);
 
     return () => {
       window.removeEventListener('storage', handleStorageChange);
@@ -191,9 +194,6 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
   };
 
   const scrollToBottom = (smooth = true) => {
-    forceScrollRef.current = true;
-    setIsUserScrolledUp(false);
-
     if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
       chatContainerRef.current.scrollTo({
@@ -215,13 +215,13 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     messagesTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  // Smart Auto-Scroll Effect on new messages or loading state changes
+  // Smart Auto-Scroll Effect ONLY when forceScrollRef is set to true
   useEffect(() => {
-    if (forceScrollRef.current || !isUserScrolledUp) {
+    if (forceScrollRef.current) {
       const timer = setTimeout(() => {
         scrollToBottom(true);
+        forceScrollRef.current = false;
       }, 60);
-      forceScrollRef.current = false;
       return () => clearTimeout(timer);
     }
   }, [messages, isLoading]);
@@ -350,9 +350,6 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     setInput('');
     saveMessageToHistory('user', userMsg.text);
 
-    // Scroll down immediately so user sees their message + loading dots
-    setTimeout(() => scrollToBottom(true), 80);
-
     // Check if session is in Admin Takeover Mode
     const sessions = await StorageService.getChatSessions();
     const currentSession = sessions.find(s => s.id === sessionId);
@@ -362,7 +359,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     }
 
     setIsLoading(true);
-    setTimeout(() => scrollToBottom(true), 120);
+    forceScrollRef.current = true;
 
     try {
       const apiKey = process.env.API_KEY || localStorage.getItem('gDriveApiKey') || 'gcp-adc'; 
@@ -452,7 +449,6 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
           if (foundAnswer.includes('ขออภัยค่ะ ขณะนี้ดิฉันไม่พบข้อมูล')) {
             saveUnanswered(userMsg.text);
           }
-          setTimeout(() => scrollToBottom(true), 120);
         }, 1500);
         return;
       }
@@ -528,7 +524,6 @@ ${docContext}
       if (responseText.includes('ขออภัยค่ะ ขณะนี้ดิฉันไม่พบข้อมูล')) {
         saveUnanswered(userMsg.text);
       }
-      setTimeout(() => scrollToBottom(true), 120);
     } catch (error) {
       console.error("Error calling Gemini:", error);
       const errorMsg: Message = {
@@ -537,11 +532,10 @@ ${docContext}
         text: 'ขออภัยค่ะ ระบบขัดข้องชั่วคราว กรุณาลองตรวจสอบ API Key ในหน้าตั้งค่า Admin อีกครั้งค่ะ',
         timestamp: new Date()
       };
+      forceScrollRef.current = true;
       setMessages(prev => [...prev, errorMsg]);
-      setTimeout(() => scrollToBottom(true), 120);
     } finally {
       setIsLoading(false);
-      setTimeout(() => scrollToBottom(true), 120);
     }
   };
 
