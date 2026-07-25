@@ -115,8 +115,8 @@ export default function App() {
             THE VIRIYAH INSURANCE <span className="hidden sm:inline text-gray-300 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span>
           </div>
           <div className="text-right text-[9px] sm:text-xs flex-shrink-0">
-            <p className="hidden sm:block text-[#FCAF17] font-semibold">"ความเป็นธรรม คือ นโยบาย"</p>
-            <p className="text-gray-400">© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน)</p>
+            <p className="hidden sm:block text-gray-300">ระบบนี้พัฒนาขึ้นเพื่อตัวแทน นายหน้า บมจ.วิริยะประกันภัย สำหรับการศึกษาและสนับสนุนคลังความรู้การเรียน</p>
+            <p className="text-gray-400">© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน). สงวนสิทธิ์ความรู้ทั้งหมดตามประกาศ คปภ.</p>
           </div>
         </div>
       </footer>
