@@ -129,30 +129,54 @@ export const StorageService = {
     await this.saveChatSessions(filtered);
   },
 
-  // --- Real Unanswered Questions Storage ---
+  // --- Real Unanswered Questions Storage (GCS & Backend Sync) ---
   async getUnansweredQuestions(): Promise<UnansweredQuestion[]> {
-    return new Promise((resolve) => {
-      const data = localStorage.getItem('iptc_unanswered_questions');
-      if (data) {
-        resolve(JSON.parse(data));
-      } else {
-        resolve([]);
+    try {
+      const response = await fetch('/api/unanswered-questions');
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data)) {
+          localStorage.setItem('iptc_unanswered_questions', JSON.stringify(data));
+          return data;
+        }
       }
-    });
+    } catch (e) {
+      console.warn('[StorageService] Error getting unanswered questions from backend:', e);
+    }
+    const localData = localStorage.getItem('iptc_unanswered_questions');
+    return localData ? JSON.parse(localData) : [];
+  },
+
+  async saveUnansweredQuestions(questions: UnansweredQuestion[]): Promise<void> {
+    localStorage.setItem('iptc_unanswered_questions', JSON.stringify(questions));
+    try {
+      await fetch('/api/unanswered-questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(questions)
+      });
+    } catch (e) {
+      console.warn('[StorageService] Error syncing unanswered questions to backend:', e);
+    }
   },
 
   async saveUnansweredQuestion(q: UnansweredQuestion): Promise<void> {
     const questions = await this.getUnansweredQuestions();
-    // Check if the question already exists in this session to avoid duplicates
     const exists = questions.some(item => item.question === q.question && item.sessionId === q.sessionId);
     if (!exists) {
       questions.unshift(q); // Newest first
-      localStorage.setItem('iptc_unanswered_questions', JSON.stringify(questions));
+      await this.saveUnansweredQuestions(questions);
     }
   },
 
+  async deleteUnansweredQuestion(id: string): Promise<void> {
+    const questions = await this.getUnansweredQuestions();
+    const filtered = questions.filter(q => q.id !== id);
+    await this.saveUnansweredQuestions(filtered);
+  },
+
   async clearUnansweredQuestions(): Promise<void> {
-    localStorage.setItem('iptc_unanswered_questions', JSON.stringify([]));
+    await this.saveUnansweredQuestions([]);
   }
 };
 
