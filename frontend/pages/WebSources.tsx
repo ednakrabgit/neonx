@@ -109,7 +109,7 @@ export default function WebSources() {
   };
 
   return (
-    <div className="flex-1 flex flex-col gap-4 overflow-y-auto relative">
+    <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4 relative">
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex-shrink-0">
         <div className="flex justify-between items-center mb-6">
           <div className="flex items-center gap-2 text-[#003399] font-semibold text-lg">

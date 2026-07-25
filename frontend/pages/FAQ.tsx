@@ -209,7 +209,7 @@ export default function FAQ({ isAdmin, faqs, setFaqs }: FAQProps) {
   );
 
   return (
-    <div className="flex-1 flex flex-col gap-4 relative">
+    <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4 relative">
       {/* Toast Notification */}
       {toastMsg && (
         <div className={`absolute top-4 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-lg text-white animate-fade-in-down ${
