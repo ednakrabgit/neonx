@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Layers, FileText, Plus, CheckCircle2, ExternalLink, Download, Image as ImageIcon, ShieldCheck, Clock } from 'lucide-react';
+import { Send, Bot, User, Layers, FileText, Plus, CheckCircle2, ExternalLink, Download, Image as ImageIcon, ShieldCheck, Clock, ArrowDown, ArrowUp } from 'lucide-react';
 import { Message, FAQItem, DocItem, ChatSession, ChatMessage, Attachment } from '../types.ts';
 import { GoogleGenAI } from '@google/genai';
 import { StorageService } from '../services/storageService.ts';
@@ -108,7 +108,14 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
   const [isLoading, setIsLoading] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isAdminMode, setIsAdminMode] = useState(false);
+  
+  // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const forceScrollRef = useRef(true);
+
+  // Independent Scroll Control State
+  const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
 
   // Chat Session ID State
   const [sessionId, setSessionId] = useState<string>('');
@@ -138,7 +145,6 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
           
           setMessages(prev => {
             const firstGreeting = prev[0]?.id === '1' ? [prev[0]] : [];
-            // Update if synced messages have equal or more count
             if (syncedMsgs.length >= prev.length - (prev[0]?.id === '1' ? 1 : 0)) {
               return [...firstGreeting, ...syncedMsgs];
             }
@@ -167,6 +173,30 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
       clearInterval(interval);
     };
   }, []);
+
+  const handleScroll = () => {
+    if (!chatContainerRef.current) return;
+    const { scrollTop, scrollHeight, clientHeight } = chatContainerRef.current;
+    const isScrolledUp = scrollHeight - scrollTop - clientHeight > 120;
+    setIsUserScrolledUp(isScrolledUp);
+  };
+
+  const scrollToBottom = (smooth = true) => {
+    messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
+    setIsUserScrolledUp(false);
+  };
+
+  const scrollToTop = () => {
+    chatContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Smart Auto-Scroll Effect
+  useEffect(() => {
+    if (forceScrollRef.current || !isUserScrolledUp) {
+      scrollToBottom(true);
+      forceScrollRef.current = false;
+    }
+  }, [messages]);
 
   const saveMessageToHistory = async (role: 'user' | 'model', text: string, attachment?: Attachment) => {
     if (!sessionId) return;
@@ -219,14 +249,6 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
       console.error("Failed to save unanswered question:", e);
     }
   };
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -286,6 +308,8 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     const textToSend = overrideInput || input;
     if (!textToSend.trim() || isLoading) return;
 
+    forceScrollRef.current = true;
+
     const userMsg: Message = {
       id: Date.now().toString(),
       role: 'user',
@@ -302,7 +326,6 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
     const currentSession = sessions.find(s => s.id === sessionId);
     if (currentSession?.adminMode) {
       setIsAdminMode(true);
-      // Admin Takeover Mode is ACTIVE: Do NOT call Gemini API
       return;
     }
 
@@ -559,7 +582,11 @@ ${docContext}
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc]">
+      <div 
+        ref={chatContainerRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
+      >
         {messages.map((msg) => (
           <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-col'}`}>
             
@@ -733,6 +760,26 @@ ${docContext}
         )}
 
         <div ref={messagesEndRef} />
+      </div>
+
+      {/* Floating Navigation Controls (Top & Bottom Icons) */}
+      <div className="absolute bottom-20 right-6 z-30 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={scrollToTop}
+          className="w-9 h-9 rounded-full bg-white/95 text-[#003399] border border-blue-200 shadow-md hover:bg-blue-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+          title="เลื่อนไปด้านบนสุด (Top)"
+        >
+          <ArrowUp size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={() => scrollToBottom(true)}
+          className="w-9 h-9 rounded-full bg-white/95 text-[#003399] border border-blue-200 shadow-md hover:bg-blue-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+          title="เลื่อนไปด้านล่างสุด (Bottom)"
+        >
+          <ArrowDown size={18} />
+        </button>
       </div>
 
       {/* Input Area */}

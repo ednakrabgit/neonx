@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Settings, Save, Download, MessageSquare, Trash2, User, Bot, AlertTriangle, Archive, ToggleLeft, ToggleRight, Paperclip, Send, Image as ImageIcon, FileText, X, Eye, ShieldAlert, CheckCircle } from 'lucide-react';
+import { Settings, Save, Download, MessageSquare, Trash2, User, Bot, AlertTriangle, Archive, ToggleLeft, ToggleRight, Paperclip, Send, Image as ImageIcon, FileText, X, Eye, ShieldAlert, CheckCircle, ArrowDown, ArrowUp } from 'lucide-react';
 import { StorageService } from '../services/storageService.ts';
 import { ChatSession, ChatMessage, Attachment } from '../types.ts';
 
@@ -53,6 +53,11 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const [attachedFile, setAttachedFile] = useState<Attachment | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+
+  // Independent Scroll Control States
+  const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
+  const forceScrollRef = useRef(true);
 
   useEffect(() => {
     const loadData = async () => {
@@ -84,9 +89,36 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     };
   }, []);
 
+  // When switching selected chat session, force scroll to bottom once
   useEffect(() => {
+    forceScrollRef.current = true;
+    setIsUserScrolledUp(false);
+  }, [selectedChatId]);
+
+  // Smart Auto-Scroll Effect
+  useEffect(() => {
+    if (forceScrollRef.current || !isUserScrolledUp) {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      forceScrollRef.current = false;
+    }
+  }, [chatHistory]);
+
+  const handleScroll = () => {
+    if (!chatContainerRef.current) return;
+    const { scrollTop, scrollHeight, clientHeight } = chatContainerRef.current;
+    const isScrolledUp = scrollHeight - scrollTop - clientHeight > 120;
+    setIsUserScrolledUp(isScrolledUp);
+  };
+
+  const scrollToBottomExplicit = () => {
+    forceScrollRef.current = true;
+    setIsUserScrolledUp(false);
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [selectedChatId, chatHistory]);
+  };
+
+  const scrollToTop = () => {
+    chatContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleUpdatePassword = () => {
     if (oldPass !== currentPassword) {
@@ -173,13 +205,14 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
       if (c.id === selectedChatId) {
         return {
           ...c,
-          adminMode: true, // Ensure adminMode is active when admin responds
+          adminMode: true,
           messages: [...c.messages, newMessage]
         };
       }
       return c;
     });
 
+    forceScrollRef.current = true;
     setChatHistory(updated);
     setAdminInput('');
     setAttachedFile(null);
@@ -398,7 +431,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
       </div>
 
       {/* Right Content Area - Chat History & Admin Takeover Viewer */}
-      <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden">
+      <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative">
         {selectedChat ? (
           <>
             {/* Header with Admin Takeover Toggle */}
@@ -437,7 +470,11 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
             </div>
 
             {/* Chat Messages */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc]">
+            <div 
+              ref={chatContainerRef}
+              onScroll={handleScroll}
+              className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
+            >
               {selectedChat.messages.map((msg, idx) => (
                 <div key={idx} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
@@ -505,6 +542,26 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 </div>
               ))}
               <div ref={chatBottomRef} />
+            </div>
+
+            {/* Floating Navigation Controls (Top & Bottom Icons) */}
+            <div className="absolute bottom-24 right-6 z-30 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={scrollToTop}
+                className="w-9 h-9 rounded-full bg-white/95 text-emerald-700 border border-emerald-300 shadow-md hover:bg-emerald-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+                title="เลื่อนไปด้านบนสุด (Top)"
+              >
+                <ArrowUp size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={scrollToBottomExplicit}
+                className="w-9 h-9 rounded-full bg-white/95 text-emerald-700 border border-emerald-300 shadow-md hover:bg-emerald-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+                title="เลื่อนไปด้านล่างสุด (Bottom)"
+              >
+                <ArrowDown size={18} />
+              </button>
             </div>
 
             {/* Admin Response & Input Box */}
