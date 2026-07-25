@@ -109,7 +109,8 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isAdminMode, setIsAdminMode] = useState(false);
   
-  // Refs
+  // Refs for scrolling and elements
+  const messagesTopRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const forceScrollRef = useRef(true);
@@ -182,12 +183,28 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
   };
 
   const scrollToBottom = (smooth = true) => {
-    messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
+    forceScrollRef.current = true;
     setIsUserScrolledUp(false);
+
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+      chatContainerRef.current.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior: smooth ? 'smooth' : 'auto'
+      });
+    }
+    messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
   };
 
   const scrollToTop = () => {
-    chatContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    forceScrollRef.current = false;
+    setIsUserScrolledUp(true);
+
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = 0;
+      chatContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    messagesTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   // Smart Auto-Scroll Effect
@@ -587,6 +604,7 @@ ${docContext}
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
       >
+        <div ref={messagesTopRef} />
         {messages.map((msg) => (
           <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-col'}`}>
             
@@ -762,23 +780,23 @@ ${docContext}
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Floating Navigation Controls (Top & Bottom Icons) */}
-      <div className="absolute bottom-20 right-6 z-30 flex flex-col gap-2">
+      {/* Floating Navigation Controls (Top & Bottom Icons positioned CLEARLY above the input area) */}
+      <div className="absolute bottom-28 right-6 z-40 flex flex-col gap-2">
         <button
           type="button"
           onClick={scrollToTop}
-          className="w-9 h-9 rounded-full bg-white/95 text-[#003399] border border-blue-200 shadow-md hover:bg-blue-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+          className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-300 shadow-xl hover:bg-blue-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
           title="เลื่อนไปด้านบนสุด (Top)"
         >
-          <ArrowUp size={18} />
+          <ArrowUp size={20} className="stroke-[2.5]" />
         </button>
         <button
           type="button"
           onClick={() => scrollToBottom(true)}
-          className="w-9 h-9 rounded-full bg-white/95 text-[#003399] border border-blue-200 shadow-md hover:bg-blue-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+          className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-300 shadow-xl hover:bg-blue-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
           title="เลื่อนไปด้านล่างสุด (Bottom)"
         >
-          <ArrowDown size={18} />
+          <ArrowDown size={20} className="stroke-[2.5]" />
         </button>
       </div>
 

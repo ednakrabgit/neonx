@@ -52,6 +52,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const [adminInput, setAdminInput] = useState('');
   const [attachedFile, setAttachedFile] = useState<Attachment | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const chatTopRef = useRef<HTMLDivElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
@@ -98,7 +99,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   // Smart Auto-Scroll Effect
   useEffect(() => {
     if (forceScrollRef.current || !isUserScrolledUp) {
-      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      scrollToBottomExplicit();
       forceScrollRef.current = false;
     }
   }, [chatHistory]);
@@ -113,11 +114,26 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const scrollToBottomExplicit = () => {
     forceScrollRef.current = true;
     setIsUserScrolledUp(false);
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+      chatContainerRef.current.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior: 'smooth'
+      });
+    }
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   };
 
   const scrollToTop = () => {
-    chatContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    forceScrollRef.current = false;
+    setIsUserScrolledUp(true);
+
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = 0;
+      chatContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    chatTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleUpdatePassword = () => {
@@ -475,6 +491,7 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               onScroll={handleScroll}
               className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
             >
+              <div ref={chatTopRef} />
               {selectedChat.messages.map((msg, idx) => (
                 <div key={idx} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
@@ -544,23 +561,23 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               <div ref={chatBottomRef} />
             </div>
 
-            {/* Floating Navigation Controls (Top & Bottom Icons) */}
-            <div className="absolute bottom-24 right-6 z-30 flex flex-col gap-2">
+            {/* Floating Navigation Controls (Top & Bottom Icons positioned CLEARLY above input area) */}
+            <div className="absolute bottom-28 right-6 z-40 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={scrollToTop}
-                className="w-9 h-9 rounded-full bg-white/95 text-emerald-700 border border-emerald-300 shadow-md hover:bg-emerald-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+                className="w-10 h-10 rounded-full bg-white text-emerald-700 border-2 border-emerald-300 shadow-xl hover:bg-emerald-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
                 title="เลื่อนไปด้านบนสุด (Top)"
               >
-                <ArrowUp size={18} />
+                <ArrowUp size={20} className="stroke-[2.5]" />
               </button>
               <button
                 type="button"
                 onClick={scrollToBottomExplicit}
-                className="w-9 h-9 rounded-full bg-white/95 text-emerald-700 border border-emerald-300 shadow-md hover:bg-emerald-50 flex items-center justify-center backdrop-blur-sm transition-all hover:scale-110 cursor-pointer"
+                className="w-10 h-10 rounded-full bg-white text-emerald-700 border-2 border-emerald-300 shadow-xl hover:bg-emerald-50 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
                 title="เลื่อนไปด้านล่างสุด (Bottom)"
               >
-                <ArrowDown size={18} />
+                <ArrowDown size={20} className="stroke-[2.5]" />
               </button>
             </div>
 
