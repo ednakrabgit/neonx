@@ -597,22 +597,22 @@ ${docContext}
       )}
 
       {/* Chat Header */}
-      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50 flex-wrap gap-2 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-[#003399] flex items-center justify-center text-white shadow-sm">
-            <Bot size={20} />
+      <div className="px-3 py-2.5 sm:px-6 sm:py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50 flex-wrap gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#003399] flex items-center justify-center text-white shadow-sm flex-shrink-0">
+            <Bot size={18} className="sm:w-5 sm:h-5" />
           </div>
           <div>
-            <h2 className="font-semibold text-gray-800">ศูนย์ฝึกฯ วิริยะประกันภัย</h2>
-            <p className="text-xs text-gray-500">ระบบผู้ช่วยสำหรับตัวแทน/นายหน้า</p>
+            <h2 className="font-semibold text-xs sm:text-base text-gray-800">ศูนย์ฝึกฯ วิริยะประกันภัย</h2>
+            <p className="text-[10px] sm:text-xs text-gray-500">ระบบผู้ช่วยสำหรับตัวแทน/นายหน้า</p>
           </div>
         </div>
 
         {/* Admin Takeover Status Badge */}
         {isAdminMode && (
-          <div className="flex items-center gap-2 bg-emerald-100 border border-emerald-300 text-emerald-800 px-3 py-1.5 rounded-full text-xs font-bold animate-pulse">
-            <ShieldCheck size={14} className="text-emerald-600" />
-            เจ้าหน้าที่เปิดโหมดดูแลแชทโดยตรง (Admin Takeover Active)
+          <div className="flex items-center gap-1.5 bg-emerald-100 border border-emerald-300 text-emerald-800 px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-bold animate-pulse">
+            <ShieldCheck size={13} className="text-emerald-600 flex-shrink-0" />
+            <span>เจ้าหน้าที่เปิดโหมดดูแลแชทโดยตรง (Takeover Active)</span>
           </div>
         )}
       </div>
@@ -621,7 +621,7 @@ ${docContext}
       <div 
         ref={chatContainerRef}
         onScroll={handleScroll}
-        className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
+        className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-6 bg-[#f8fafc] relative"
       >
         <div ref={messagesTopRef} />
         {messages.map((msg) => {
@@ -637,22 +637,22 @@ ${docContext}
               );
 
           return (
-            <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-col'}`}>
+            <div key={msg.id} className={`flex gap-2 sm:gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-col'}`}>
               
               {/* Message Bubble Row */}
-              <div className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
+              <div className={`flex gap-2 sm:gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${
                   msg.role === 'user' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600 font-bold'
                 }`}>
-                  {msg.role === 'user' ? <User size={16} /> : <Bot size={16} />}
+                  {msg.role === 'user' ? <User size={14} className="sm:w-4 sm:h-4" /> : <Bot size={14} className="sm:w-4 sm:h-4" />}
                 </div>
                 
-                <div className={`max-w-[75%] rounded-2xl px-5 py-3.5 shadow-sm ${
+                <div className={`max-w-[88%] sm:max-w-[75%] rounded-2xl px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-sm ${
                   msg.role === 'user' 
                     ? 'bg-[#003399] text-white rounded-tr-sm' 
                     : 'bg-white border border-gray-100 text-gray-700 rounded-tl-sm'
                 }`}>
-                  <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
+                  <div className="whitespace-pre-wrap text-xs sm:text-[15px] leading-relaxed">
                     {formatText(msg.text)}
                   </div>
                   
@@ -819,32 +819,32 @@ ${docContext}
         <div ref={messagesEndRef} />
 
         {/* Sticky Floating Navigation Controls (Stuck to bottom right inside messages viewport) */}
-        <div className="sticky bottom-4 float-right z-40 flex flex-col gap-2 ml-auto pointer-events-auto">
+        <div className="sticky bottom-2 sm:bottom-4 float-right z-40 flex flex-col gap-1.5 sm:gap-2 ml-auto pointer-events-auto">
           <button
             type="button"
             onClick={scrollToTop}
-            className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
             title="เลื่อนไปด้านบนสุด (Top)"
           >
-            <ArrowUp size={22} className="stroke-[2.5]" />
+            <ArrowUp size={18} className="stroke-[2.5] sm:w-[22px] sm:h-[22px]" />
           </button>
           <button
             type="button"
             onClick={() => scrollToBottom(true)}
-            className="w-10 h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-[#003399] border-2 border-blue-400 shadow-xl hover:bg-blue-50 hover:border-blue-600 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
             title="เลื่อนไปด้านล่างสุด (Bottom)"
           >
-            <ArrowDown size={22} className="stroke-[2.5]" />
+            <ArrowDown size={18} className="stroke-[2.5] sm:w-[22px] sm:h-[22px]" />
           </button>
         </div>
       </div>
 
       {/* Input Area */}
-      <div className="p-4 bg-white border-t border-gray-100 space-y-2 flex-shrink-0">
+      <div className="p-2 sm:p-4 bg-white border-t border-gray-100 space-y-1.5 sm:space-y-2 flex-shrink-0">
         {isAdminMode && (
-          <div className="text-xs text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 font-semibold flex items-center gap-1.5">
+          <div className="text-[11px] sm:text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg border border-emerald-200 font-semibold flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-            โหมดเจ้าหน้าที่ตอบเอง (Admin Takeover Active) — คำถามของคุณจะถูกส่งให้เจ้าหน้าที่ดูแลโดยตรง
+            โหมดเจ้าหน้าที่ตอบเอง (Takeover Active)
           </div>
         )}
 
@@ -853,28 +853,28 @@ ${docContext}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={isAdminMode ? "พิมพ์ข้อความสอบถามเพิ่มเติมถึงเจ้าหน้าที่..." : "พิมพ์คำถามของคุณที่นี่ เช่น เกณฑ์การสอบผ่านคือเท่าไร?, หรือ พ.ร.บ. คุ้มครองเบื้องต้นเท่าไร..."}
-            className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-4 pr-24 py-3.5 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none text-[15px]"
+            placeholder={isAdminMode ? "พิมพ์ข้อความถึงเจ้าหน้าที่..." : "พิมพ์คำถามที่นี่ เช่น เกณฑ์การสอบผ่าน..."}
+            className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-3 pr-14 sm:pr-24 py-2.5 sm:py-3.5 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none text-xs sm:text-[15px]"
             rows={1}
-            style={{ minHeight: '52px', maxHeight: '120px' }}
+            style={{ minHeight: '44px', maxHeight: '120px' }}
           />
-          <div className="absolute right-2 flex items-center gap-2">
-            <span className="text-xs text-gray-400 font-medium mr-1">Enter</span>
+          <div className="absolute right-1.5 sm:right-2 flex items-center gap-1.5 sm:gap-2">
+            <span className="hidden sm:inline text-xs text-gray-400 font-medium mr-1">Enter</span>
             <button 
               onClick={() => handleSend()}
               disabled={!input.trim() || isLoading}
-              className={`w-10 h-10 rounded-lg text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
                 isAdminMode ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#003399] hover:bg-blue-800'
               }`}
             >
-              <Send size={18} className="ml-0.5" />
+              <Send size={16} className="ml-0.5 sm:w-[18px] sm:h-[18px]" />
             </button>
           </div>
         </div>
-        <div className="text-center mt-3">
-          <p className="text-[11px] text-gray-400 flex items-center justify-center gap-1.5">
+        <div className="text-center mt-1 sm:mt-3">
+          <p className="text-[10px] sm:text-[11px] text-gray-400 flex items-center justify-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
-            บมจ.วิริยะประกันภัย ศูนย์อบรมและสัมมนา ปฏิบัติงานร่วมกับระบบ AI อัจฉริยะแบบเรียลไทม์
+            บมจ.วิริยะประกันภัย ศูนย์อบรมและสัมมนา AI Real-time
           </p>
         </div>
       </div>

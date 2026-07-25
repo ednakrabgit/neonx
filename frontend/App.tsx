@@ -95,13 +95,13 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen flex flex-col bg-gray-100 overflow-hidden">
+    <div className="h-screen h-[100dvh] flex flex-col bg-gray-100 overflow-hidden">
       <Header 
         isAdmin={isAdmin} 
         onUserClick={() => isAdmin ? handleLogout() : setShowLoginModal(true)} 
       />
       
-      <main className="flex-1 min-h-0 max-w-[1400px] w-full mx-auto p-4 flex flex-col gap-4 overflow-hidden">
+      <main className="flex-1 min-h-0 max-w-[1400px] w-full mx-auto p-2 sm:p-4 flex flex-col gap-2 sm:gap-4 overflow-hidden">
         <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} isAdmin={isAdmin} />
         
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -109,12 +109,14 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="bg-[#011b4d] text-gray-400 text-xs py-3 flex-shrink-0">
-        <div className="w-full max-w-[1400px] mx-auto px-4 flex justify-between items-center">
-          <div className="font-semibold text-white tracking-wider">THE VIRIYAH INSURANCE <span className="text-gray-400 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span></div>
-          <div className="text-right">
-            <p>ระบบนี้พัฒนาขึ้นเพื่อตัวแทน นายหน้า บมจ.วิริยะประกันภัย สำหรับการศึกษาและสนับสนุนคลังความรู้การเรียน</p>
-            <p>© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน). สงวนลิขสิทธิ์ความรู้ทั้งหมดตามประกาศ คปภ.</p>
+      <footer className="bg-[#011b4d] text-gray-400 text-[10px] sm:text-xs py-1.5 sm:py-3 flex-shrink-0">
+        <div className="w-full max-w-[1400px] mx-auto px-3 sm:px-4 flex justify-between items-center gap-2">
+          <div className="font-semibold text-white tracking-wider truncate">
+            THE VIRIYAH INSURANCE <span className="hidden sm:inline text-gray-400 font-normal ml-2">| บริษัท วิริยะประกันภัย จำกัด (มหาชน)</span>
+          </div>
+          <div className="text-right text-[9px] sm:text-xs flex-shrink-0">
+            <p className="hidden sm:block">ระบบนี้พัฒนาขึ้นเพื่อตัวแทน นายหน้า บมจ.วิริยะประกันภัย สำหรับการศึกษาและสนับสนุนคลังความรู้การเรียน</p>
+            <p>© 1991 - 2026 บริษัท วิริยะประกันภัย จำกัด (มหาชน)</p>
           </div>
         </div>
       </footer>

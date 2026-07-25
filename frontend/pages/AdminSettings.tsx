@@ -254,9 +254,9 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const archivedChats = chatHistory.filter(chat => isOlderThan30Days(chat.date));
 
   return (
-    <div className="flex-1 min-h-0 flex gap-4 h-full overflow-hidden relative font-sans">
+    <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-2 md:gap-4 h-full overflow-hidden relative font-sans">
       {/* Left Sidebar - Chat List & Settings */}
-      <div className="w-80 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-y-auto flex-shrink-0">
+      <div className="w-full md:w-80 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-y-auto flex-shrink-0 max-h-44 md:max-h-none">
         
         {/* CHAT LIST */}
         <div className="p-5 border-b border-gray-100 bg-gray-50/50">
