@@ -88,6 +88,13 @@ function generateDynamicSuggestions(query: string, answer: string): string[] {
   return uniquePool.slice(0, 4);
 }
 
+const DEFAULT_GREETING_SUGGESTIONS = [
+  'ต่อใบอนุญาตใช้เอกสารอะไรบ้าง',
+  'ค่าธรรมเนียมต่อใบอนุญาตเท่าไหร่',
+  'เกณฑ์คะแนนสอบผ่าน คปภ',
+  'ขั้นตอนการเคลมประกันวิริยะ'
+];
+
 interface ChatAssistantProps {
   faqs: FAQItem[];
   documents: DocItem[];
@@ -101,7 +108,8 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
       id: '1',
       role: 'model',
       text: 'สวัสดีค่ะ ดิฉันคือผู้ช่วยจากศูนย์ฝึกอบรมและพัฒนานักประกันภัย\nวันนี้มีข้อมูลส่วนไหนที่ต้องการสอบถามบ้างคะ?\n\nเราพร้อมสนับสนุนการพัฒนาความรู้และทักษะของท่านเสมอค่ะ :-)',
-      timestamp: new Date()
+      timestamp: new Date(),
+      suggestions: DEFAULT_GREETING_SUGGESTIONS
     }
   ]);
   const [input, setInput] = useState('');
@@ -567,7 +575,7 @@ ${docContext}
   };
 
   return (
-    <div className="flex-1 min-h-0 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative">
+    <div className="flex-1 min-h-0 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden relative font-sans">
       
       {/* Toast Notification */}
       {toastMsg && (
@@ -605,157 +613,176 @@ ${docContext}
         className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6 bg-[#f8fafc] relative"
       >
         <div ref={messagesTopRef} />
-        {messages.map((msg) => (
-          <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-col'}`}>
-            
-            {/* Message Bubble Row */}
-            <div className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
-                msg.role === 'user' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600 font-bold'
-              }`}>
-                {msg.role === 'user' ? <User size={16} /> : <Bot size={16} />}
-              </div>
+        {messages.map((msg) => {
+          // Compute suggestions for each model message so they NEVER disappear
+          const suggestionsToShow = msg.suggestions && msg.suggestions.length > 0
+            ? msg.suggestions
+            : (msg.role === 'model' && !isAdminMode
+                ? (msg.id === '1'
+                    ? DEFAULT_GREETING_SUGGESTIONS
+                    : generateDynamicSuggestions(msg.originalQuestion || '', msg.text)
+                  )
+                : []
+              );
+
+          return (
+            <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-col'}`}>
               
-              <div className={`max-w-[75%] rounded-2xl px-5 py-3.5 shadow-sm ${
-                msg.role === 'user' 
-                  ? 'bg-[#003399] text-white rounded-tr-sm' 
-                  : 'bg-white border border-gray-100 text-gray-700 rounded-tl-sm'
-              }`}>
-                <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
-                  {formatText(msg.text)}
+              {/* Message Bubble Row */}
+              <div className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
+                  msg.role === 'user' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600 font-bold'
+                }`}>
+                  {msg.role === 'user' ? <User size={16} /> : <Bot size={16} />}
                 </div>
                 
-                {/* File Attachment Render */}
-                {msg.attachment && (
-                  <div className="mt-3 pt-3 border-t border-gray-100">
-                    {msg.attachment.type === 'image' ? (
-                      <div className="space-y-2">
-                        <img 
-                          src={msg.attachment.dataUrl} 
-                          alt={msg.attachment.name} 
-                          className="max-h-60 rounded-lg object-contain border border-gray-200 bg-black/5" 
-                        />
-                        <div className="flex items-center justify-between text-xs text-gray-500">
-                          <span className="truncate max-w-[200px]">{msg.attachment.name}</span>
-                          <a 
-                            href={msg.attachment.dataUrl} 
-                            download={msg.attachment.name} 
-                            className="text-blue-600 hover:underline flex items-center gap-1 font-medium"
-                          >
-                            <Download size={13} /> ดาวน์โหลด
-                          </a>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-3 p-2.5 rounded-lg bg-gray-50 border border-gray-200">
-                        <FileText size={20} className="text-blue-600" />
-                        <div className="flex-1 overflow-hidden">
-                          <p className="text-xs font-semibold text-gray-800 truncate">{msg.attachment.name}</p>
-                          {msg.attachment.size && (
-                            <p className="text-[10px] text-gray-400">{(msg.attachment.size / 1024).toFixed(1)} KB</p>
-                          )}
-                        </div>
-                        <a 
-                          href={msg.attachment.dataUrl} 
-                          download={msg.attachment.name} 
-                          className="p-1.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 transition-colors"
-                          title="ดาวน์โหลดไฟล์"
-                        >
-                          <Download size={14} />
-                        </a>
-                      </div>
-                    )}
+                <div className={`max-w-[75%] rounded-2xl px-5 py-3.5 shadow-sm ${
+                  msg.role === 'user' 
+                    ? 'bg-[#003399] text-white rounded-tr-sm' 
+                    : 'bg-white border border-gray-100 text-gray-700 rounded-tl-sm'
+                }`}>
+                  <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
+                    {formatText(msg.text)}
                   </div>
-                )}
-
-                {/* YouTube Video Previews */}
-                {msg.role === 'model' && (() => {
-                  const videos = extractYoutubeVideos(msg.text);
-                  if (videos.length === 0) return null;
-                  return (
-                    <div className="mt-4 space-y-4 max-w-lg">
-                      {videos.map((video, idx) => (
-                        <div key={idx} className="flex flex-col gap-2 bg-gray-50 border border-gray-150 p-2.5 rounded-xl">
-                          <div className="relative aspect-video rounded-lg overflow-hidden shadow-inner bg-black">
-                            <iframe 
-                              src={`https://www.youtube.com/embed/${video.id}`}
-                              title={`YouTube video player ${idx}`}
-                              className="absolute inset-0 w-full h-full border-0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
-                              allowFullScreen
-                            ></iframe>
-                          </div>
-                          <div className="px-1 pt-1 pb-0.5">
+                  
+                  {/* File Attachment Render */}
+                  {msg.attachment && (
+                    <div className="mt-3 pt-3 border-t border-gray-100">
+                      {msg.attachment.type === 'image' ? (
+                        <div className="space-y-2">
+                          <img 
+                            src={msg.attachment.dataUrl} 
+                            alt={msg.attachment.name} 
+                            className="max-h-60 rounded-lg object-contain border border-gray-200 bg-black/5" 
+                          />
+                          <div className="flex items-center justify-between text-xs text-gray-500">
+                            <span className="truncate max-w-[200px]">{msg.attachment.name}</span>
                             <a 
-                              href={video.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1.5 font-semibold hover:underline"
+                              href={msg.attachment.dataUrl} 
+                              download={msg.attachment.name} 
+                              className="text-blue-600 hover:underline flex items-center gap-1 font-medium"
                             >
-                              <ExternalLink size={13} />
-                              เปิดดูวิดีโอนี้บน YouTube (หน้าใหม่) ↗
+                              <Download size={13} /> ดาวน์โหลด
                             </a>
                           </div>
                         </div>
-                      ))}
+                      ) : (
+                        <div className="flex items-center gap-3 p-2.5 rounded-lg bg-gray-50 border border-gray-200">
+                          <FileText size={20} className="text-blue-600" />
+                          <div className="flex-1 overflow-hidden">
+                            <p className="text-xs font-semibold text-gray-800 truncate">{msg.attachment.name}</p>
+                            {msg.attachment.size && (
+                              <p className="text-[10px] text-gray-400">{(msg.attachment.size / 1024).toFixed(1)} KB</p>
+                            )}
+                          </div>
+                          <a 
+                            href={msg.attachment.dataUrl} 
+                            download={msg.attachment.name} 
+                            className="p-1.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 transition-colors"
+                            title="ดาวน์โหลดไฟล์"
+                          >
+                            <Download size={14} />
+                          </a>
+                        </div>
+                      )}
                     </div>
-                  );
-                })()}
+                  )}
 
-                <div className={`text-[11px] mt-2 text-right ${msg.role === 'user' ? 'text-blue-200' : 'text-gray-400'}`}>
-                  {msg.timestamp.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
+                  {/* YouTube Video Previews */}
+                  {msg.role === 'model' && (() => {
+                    const videos = extractYoutubeVideos(msg.text);
+                    if (videos.length === 0) return null;
+                    return (
+                      <div className="mt-4 space-y-4 max-w-lg">
+                        {videos.map((video, idx) => (
+                          <div key={idx} className="flex flex-col gap-2 bg-gray-50 border border-gray-150 p-2.5 rounded-xl">
+                            <div className="relative aspect-video rounded-lg overflow-hidden shadow-inner bg-black">
+                              <iframe 
+                                src={`https://www.youtube.com/embed/${video.id}`}
+                                title={`YouTube video player ${idx}`}
+                                className="absolute inset-0 w-full h-full border-0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                                allowFullScreen
+                              ></iframe>
+                            </div>
+                            <div className="px-1 pt-1 pb-0.5">
+                              <a 
+                                href={video.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1.5 font-semibold hover:underline"
+                              >
+                                <ExternalLink size={13} />
+                                เปิดดูวิดีโอนี้บน YouTube (หน้าใหม่) ↗
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+
+                  <div className={`text-[11px] mt-2 text-right ${msg.role === 'user' ? 'text-blue-200' : 'text-gray-400'}`}>
+                    {msg.timestamp.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* AI Metadata & Actions */}
-            {msg.role === 'model' && msg.id !== '1' && !isAdminMode && (
-              <div className="ml-12 flex flex-col gap-3 mt-1 animate-fade-in">
-                <div className="flex flex-wrap gap-2">
-                  {msg.category && (
-                    <div className="bg-slate-50 text-slate-600 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border border-slate-200">
-                      <Layers size={14} className="text-orange-400"/> 
-                      หมวดหมู่วิเคราะห์ทางวิชาการ: <span className="font-bold text-slate-700">{msg.category}</span>
+              {/* AI Metadata & Suggested Questions */}
+              {msg.role === 'model' && !isAdminMode && (
+                <div className="ml-12 flex flex-col gap-3 mt-1 animate-fade-in">
+                  {msg.id !== '1' && (
+                    <div className="flex flex-wrap gap-2">
+                      {msg.category && (
+                        <div className="bg-slate-50 text-slate-600 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border border-slate-200">
+                          <Layers size={14} className="text-orange-400"/> 
+                          หมวดหมู่วิเคราะห์ทางวิชาการ: <span className="font-bold text-slate-700">{msg.category}</span>
+                        </div>
+                      )}
+                      {msg.matchedDocs !== undefined && msg.matchedDocs > 0 && (
+                        <div className="bg-emerald-50/50 text-emerald-700 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border border-emerald-100">
+                          <FileText size={14} className="text-emerald-500"/> 
+                          พบเอกสารศูนย์ฝึกที่สอดคล้อง ({msg.matchedDocs} แฟ้ม)
+                        </div>
+                      )}
                     </div>
                   )}
-                  {msg.matchedDocs !== undefined && msg.matchedDocs > 0 && (
-                    <div className="bg-emerald-50/50 text-emerald-700 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border border-emerald-100">
-                      <FileText size={14} className="text-emerald-500"/> 
-                      พบเอกสารศูนย์ฝึกที่สอดคล้อง ({msg.matchedDocs} แฟ้ม)
-                    </div>
-                  )}
-                </div>
 
-                {isAdmin && msg.originalQuestion && (
-                  <div>
-                    <button 
-                      onClick={() => handleSaveToFAQ(msg)}
-                      className="bg-orange-50/50 text-orange-700 px-3 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border border-orange-200 hover:bg-orange-100 transition-colors"
-                    >
-                      <Plus size={14} className="text-orange-500"/> 
-                      บันทึกประเด็นที่วิเคราะห์เก็บเข้า FAQ Database
-                    </button>
-                  </div>
-                )}
-
-                {msg.suggestions && msg.suggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-1">
-                    {msg.suggestions.map((suggestion, idx) => (
+                  {isAdmin && msg.originalQuestion && (
+                    <div>
                       <button 
-                        key={idx}
-                        onClick={() => handleSuggestionClick(suggestion)}
-                        className="bg-white text-blue-600 border border-blue-200 px-4 py-1.5 rounded-full text-xs font-medium hover:bg-blue-50 transition-colors"
+                        onClick={() => handleSaveToFAQ(msg)}
+                        className="bg-orange-50/50 text-orange-700 px-3 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border border-orange-200 hover:bg-orange-100 transition-colors"
                       >
-                        {suggestion}
+                        <Plus size={14} className="text-orange-500"/> 
+                        บันทึกประเด็นที่วิเคราะห์เก็บเข้า FAQ Database
                       </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+                    </div>
+                  )}
 
-          </div>
-        ))}
+                  {/* Suggested Questions Pills */}
+                  {suggestionsToShow.length > 0 && (
+                    <div className="space-y-1.5 mt-1">
+                      <p className="text-[11px] font-semibold text-gray-400">คำถามแนะนำที่เกี่ยวข้อง:</p>
+                      <div className="flex flex-wrap gap-2">
+                        {suggestionsToShow.map((suggestion, idx) => (
+                          <button 
+                            key={idx}
+                            onClick={() => handleSuggestionClick(suggestion)}
+                            className="bg-white text-blue-700 border border-blue-200 px-3.5 py-1.5 rounded-full text-xs font-medium hover:bg-blue-50 hover:border-blue-400 shadow-sm transition-all hover:scale-105 active:scale-95 text-left"
+                          >
+                            💡 {suggestion}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+            </div>
+          );
+        })}
         {isLoading && (
           <div className="flex gap-4">
             <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0 mt-1">
