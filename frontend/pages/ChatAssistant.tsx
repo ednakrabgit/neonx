@@ -95,14 +95,57 @@ const DEFAULT_GREETING_SUGGESTIONS = [
   'ขั้นตอนการเคลมประกันวิริยะ'
 ];
 
+// Extract training center document references from message text
+function extractDocReferences(text: string, documents: DocItem[]) {
+  if (!text) return { matches: [], foundDocs: [] };
+
+  const refRegex = /(?:📄\s*\*\*อ้างอิง(?:จาก)?(?:คลัง)?เอกสารศูนย์ฝึก:\*\*\s*|อ้างอิง:\s*เอกสาร\s*|อ้างอิง:\s*FAQ\s*-\s*)([^\n]+)/gi;
+  const matches: string[] = [];
+  let match;
+  while ((match = refRegex.exec(text)) !== null) {
+    if (match[1]) {
+      const cleanName = match[1].replace(/^\*\*|\*\*$/g, '').trim();
+      if (cleanName && !matches.includes(cleanName)) {
+        matches.push(cleanName);
+      }
+    }
+  }
+
+  const foundDocs: DocItem[] = [];
+
+  for (const refName of matches) {
+    const cleanRef = refName.replace(/^FAQ\s*-\s*/i, '').trim();
+    const doc = documents.find(d => 
+      d.title.toLowerCase().includes(cleanRef.toLowerCase()) || 
+      cleanRef.toLowerCase().includes(d.title.toLowerCase())
+    );
+    if (doc && !foundDocs.some(d => d.id === doc.id)) {
+      foundDocs.push(doc);
+    }
+  }
+
+  if (foundDocs.length === 0 && matches.length === 0) {
+    for (const doc of documents) {
+      if (doc.title && text.toLowerCase().includes(doc.title.toLowerCase())) {
+        if (!foundDocs.some(d => d.id === doc.id)) {
+          foundDocs.push(doc);
+        }
+      }
+    }
+  }
+
+  return { matches, foundDocs };
+}
+
 interface ChatAssistantProps {
   faqs: FAQItem[];
   documents: DocItem[];
   isAdmin: boolean;
   setFaqs: React.Dispatch<React.SetStateAction<FAQItem[]>>;
+  onNavigateToDocs?: (docSearchQuery?: string) => void;
 }
 
-export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: ChatAssistantProps) {
+export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNavigateToDocs }: ChatAssistantProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
@@ -382,7 +425,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
           );
 
           if (matchedFaq) {
-            foundAnswer = `${matchedFaq.answer}\n\nอ้างอิง: FAQ - ${matchedFaq.category}`;
+            foundAnswer = `${matchedFaq.answer}\n\n📄 **อ้างอิงเอกสารศูนย์ฝึก:** FAQ - ${matchedFaq.question}`;
             if (matchedFaq.youtubeUrl) foundAnswer += `\nดูเพิ่มเติม (YouTube): [${matchedFaq.youtubeUrl}](${matchedFaq.youtubeUrl})`;
             if (matchedFaq.videoUrl) foundAnswer += `\nดูเพิ่มเติม (Video): [${matchedFaq.videoUrl}](${matchedFaq.videoUrl})`;
           } else {
@@ -405,7 +448,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
                    snippet = snippet.substring(0, 300) + '...';
                  }
                }
-               foundAnswer = `จากข้อมูลในคลังเอกสาร พบข้อมูลที่เกี่ยวข้องดังนี้ค่ะ:\n\n${snippet}\n\nอ้างอิง: เอกสาร ${matchedDoc.title}`;
+               foundAnswer = `จากข้อมูลในคลังเอกสาร พบข้อมูลที่เกี่ยวข้องดังนี้ค่ะ:\n\n${snippet}\n\n📄 **อ้างอิงเอกสารศูนย์ฝึก:** ${matchedDoc.title}`;
                if (matchedDoc.youtubeUrl) foundAnswer += `\nดูเพิ่มเติม (YouTube): [${matchedDoc.youtubeUrl}](${matchedDoc.youtubeUrl})`;
                if (matchedDoc.videoUrl) foundAnswer += `\nดูเพิ่มเติม (Video): [${matchedDoc.videoUrl}](${matchedDoc.videoUrl})`;
             }
@@ -464,6 +507,11 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs }: Cha
 คุณคือ "ผู้ช่วยศูนย์ฝึกอบรมและพัฒนานักประกันภัย" ของบริษัท วิริยะประกันภัย จำกัด (มหาชน)
 ทำหน้าที่ตอบคำถามให้กับตัวแทน/นายหน้าประกันภัย
 คุณพูดจาสุภาพ เป็นมิตร ใช้สรรพนามแทนตัวเองว่า "ดิฉัน" ลงท้ายประโยคด้วย "ค่ะ/คะ"
+
+[ข้อกำหนดสำคัญเกี่ยวกับการระบุอ้างอิงเอกสารศูนย์ฝึก (CRITICAL INSTRUCTION FOR CITATION)]
+1. หากคำตอบของคุณมีข้อมูลหรือเนื้อหามาจาก [คลังเอกสารและสื่อการอบรม] หรือ [คำถามที่พบบ่อย (FAQ)] คุณ"ต้อง"ระบุอ้างอิงแหล่งที่มาไว้ที่บรรทัดสุดท้ายของคำตอบเสมอ
+2. ให้ใช้รูปแบบการเขียนอ้างอิงดังนี้:
+   📄 **อ้างอิงเอกสารศูนย์ฝึก:** [ชื่อเอกสาร หรือชื่อหัวข้อ FAQ ที่นำข้อมูลมาตอบ]
 
 [คำถามที่พบบ่อย (FAQ)]
 ${faqContext}
@@ -729,6 +777,86 @@ ${docContext}
                             </div>
                           </div>
                         ))}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Training Center Document Reference Banner & Clickable Button */}
+                  {msg.role === 'model' && (() => {
+                    const docRefs = extractDocReferences(msg.text, documents);
+                    if (docRefs.matches.length === 0 && docRefs.foundDocs.length === 0) {
+                      if (msg.matchedDocs && msg.matchedDocs > 0) {
+                        return (
+                          <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
+                              <FileText size={14} className="text-[#0033A2]" />
+                              <span>อ้างอิงจากคลังเอกสารศูนย์ฝึก</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onNavigateToDocs?.(msg.originalQuestion)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0033A2]/10 hover:bg-[#0033A2] text-[#0033A2] hover:text-white rounded-lg text-xs font-semibold transition-all cursor-pointer border border-[#0033A2]/20"
+                            >
+                              <span>กดไปดูที่หน้าคลังเอกสาร & สื่อการอบรม</span>
+                              <ExternalLink size={13} />
+                            </button>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }
+
+                    return (
+                      <div className="mt-3.5 pt-3 border-t border-slate-200/80 space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#011B4D]">
+                          <ShieldCheck size={15} className="text-[#0033A2]" />
+                          <span>ข้อมูลอ้างอิงจากเอกสารศูนย์ฝึก:</span>
+                        </div>
+                        
+                        {docRefs.foundDocs.length > 0 ? (
+                          docRefs.foundDocs.map((doc) => (
+                            <div 
+                              key={doc.id}
+                              className="p-2.5 rounded-xl bg-blue-50/90 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs hover:border-[#0033A2]/40 transition-all"
+                            >
+                              <div className="flex items-center gap-2 overflow-hidden">
+                                <FileText size={16} className="text-[#0033A2] flex-shrink-0" />
+                                <div className="truncate">
+                                  <p className="text-xs font-bold text-[#011B4D] truncate">📄 {doc.title}</p>
+                                  <p className="text-[10px] text-slate-500 truncate">{doc.category || 'เอกสารประกอบการอบรม'}</p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onNavigateToDocs?.(doc.title)}
+                                className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#0033A2] hover:bg-[#002880] text-white rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer flex-shrink-0"
+                              >
+                                <span>กดไปดูที่หน้าคลังเอกสาร & สื่อการอบรม</span>
+                                <ExternalLink size={13} className="text-[#FCAF17]" />
+                              </button>
+                            </div>
+                          ))
+                        ) : (
+                          docRefs.matches.map((refTitle, idx) => (
+                            <div 
+                              key={idx}
+                              className="p-2.5 rounded-xl bg-blue-50/90 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs hover:border-[#0033A2]/40 transition-all"
+                            >
+                              <div className="flex items-center gap-2 overflow-hidden">
+                                <FileText size={16} className="text-[#0033A2] flex-shrink-0" />
+                                <span className="text-xs font-bold text-[#011B4D] truncate">📄 {refTitle}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onNavigateToDocs?.(refTitle)}
+                                className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#0033A2] hover:bg-[#002880] text-white rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer flex-shrink-0"
+                              >
+                                <span>กดไปดูที่หน้าคลังเอกสาร & สื่อการอบรม</span>
+                                <ExternalLink size={13} className="text-[#FCAF17]" />
+                              </button>
+                            </div>
+                          ))
+                        )}
                       </div>
                     );
                   })()}

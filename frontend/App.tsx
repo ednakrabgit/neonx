@@ -13,6 +13,14 @@ import { Loader2 } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>(TabType.CHAT);
+  const [docSearchQuery, setDocSearchQuery] = useState<string>('');
+
+  const handleNavigateToDocs = (docQuery?: string) => {
+    if (docQuery !== undefined) {
+      setDocSearchQuery(docQuery);
+    }
+    setActiveTab(TabType.DOCS);
+  };
   
   // Auth State
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
@@ -78,19 +86,19 @@ export default function App() {
 
     switch (activeTab) {
       case TabType.CHAT:
-        return <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} />;
+        return <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
       case TabType.FAQ:
         return <FAQ isAdmin={isAdmin} faqs={faqs} setFaqs={setFaqs} />;
       case TabType.DOCS:
-        return <DocumentLibrary documents={documents} setDocuments={setDocuments} isAdmin={isAdmin} />;
+        return <DocumentLibrary documents={documents} setDocuments={setDocuments} isAdmin={isAdmin} initialSearch={docSearchQuery} onClearInitialSearch={() => setDocSearchQuery('')} />;
       case TabType.WEB:
-        return isAdmin ? <WebSources /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} />;
+        return isAdmin ? <WebSources /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
       case TabType.REPORT:
-        return isAdmin ? <UnansweredReport /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} />;
+        return isAdmin ? <UnansweredReport /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
       case TabType.ADMIN:
-        return isAdmin ? <AdminSettings currentPassword={adminPassword} onPasswordChange={setAdminPassword} /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} />;
+        return isAdmin ? <AdminSettings currentPassword={adminPassword} onPasswordChange={setAdminPassword} /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
       default:
-        return <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} />;
+        return <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
     }
   };
 

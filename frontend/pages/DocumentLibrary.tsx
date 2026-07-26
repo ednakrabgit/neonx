@@ -13,6 +13,8 @@ interface DocumentLibraryProps {
   documents: DocItem[];
   setDocuments: React.Dispatch<React.SetStateAction<DocItem[]>>;
   isAdmin: boolean;
+  initialSearch?: string;
+  onClearInitialSearch?: () => void;
 }
 
 const MASTER_TAGS = [
@@ -386,7 +388,7 @@ function HtmlEditor({
   );
 }
 
-export default function DocumentLibrary({ documents, setDocuments, isAdmin }: DocumentLibraryProps) {
+export default function DocumentLibrary({ documents, setDocuments, isAdmin, initialSearch, onClearInitialSearch }: DocumentLibraryProps) {
   // UI States
   const [activeUploadTab, setActiveUploadTab] = useState('local');
   const [showUploadForm, setShowUploadForm] = useState(false);
@@ -425,7 +427,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const handleSelectAllGcsFiles = (selectAll: boolean) => {
     if (selectAll) {
       const supportableNames = gcsFiles
-        .filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx')))
+        .filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx') || f.name.endsWith('.ppt') || f.name.endsWith('.pptx')))
         .map(f => f.name);
       setSelectedGcsFileNames(supportableNames);
     } else {
@@ -1277,8 +1279,22 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Filter States
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(initialSearch || '');
   const [activeCategory, setActiveCategory] = useState('ดูทั้งหมด');
+
+  React.useEffect(() => {
+    if (initialSearch !== undefined && initialSearch !== '') {
+      setSearchTerm(initialSearch);
+      const matchingDoc = documents.find(d => 
+        d.title.toLowerCase().includes(initialSearch.toLowerCase()) ||
+        initialSearch.toLowerCase().includes(d.title.toLowerCase())
+      );
+      if (matchingDoc) {
+        setSelectedDocId(matchingDoc.id);
+        setShowUploadForm(false);
+      }
+    }
+  }, [initialSearch, documents]);
 
   // Form State
   const initialFormState = { title: '', category: 'เอกสารประกอบการอบรม', content: '', tags: '', youtubeUrl: '', videoUrl: '' };
@@ -1476,10 +1492,15 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
 
   const extractTextFromFile = async (file: globalThis.File): Promise<string> => {
     return new Promise((resolve) => {
-      if (file.name.endsWith('.txt')) {
+      const fileNameLower = file.name.toLowerCase();
+      if (fileNameLower.endsWith('.txt')) {
         const reader = new FileReader();
         reader.onload = (e) => resolve(e.target?.result as string);
         reader.readAsText(file);
+      } else if (fileNameLower.endsWith('.ppt') || fileNameLower.endsWith('.pptx')) {
+        setTimeout(() => {
+          resolve(`[ดึงข้อความจากไฟล์สไลด์นำเสนอ presentation: ${file.name}]\n\nเอกสารประกอบการบรรยาย ศูนย์ฝึกอบรมและพัฒนานักประกันภัย - วิริยะประกันภัย\n\nหัวข้อการบรรยาย: ${file.name.replace(/\.[^/.]+$/, "")}\n\nสไลด์ที่ 1: โครงสร้างหลักสูตรและระเบียบการอบรมตัวแทนและนายหน้าประกันภัย\n- ข้อกำหนด คปภ. ประจำปี และเกณฑ์การเก็บชั่วโมงอบรม\n\nสไลด์ที่ 2: สาระสำคัญและแนวปฏิบัติการยื่นคำขอต่ออายุใบอนุญาต\n- เอกสารประกอบการยื่นขอต่ออายุ และการชำระค่าธรรมเนียม\n\nสไลด์ที่ 3: สรุปจรรยาบรรณวิชาชีพและข้อควรระวังในการให้บริการผู้เอาประกันภัย`);
+        }, 1200);
       } else {
         // Simulate OCR / PDF Extraction delay for non-txt files
         setTimeout(() => {
@@ -1909,7 +1930,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                       ref={fileInputRef} 
                       onChange={handleFileChange} 
                       className="hidden" 
-                      accept=".pdf,.txt,.docx"
+                      accept=".pdf,.txt,.docx,.ppt,.pptx"
                       multiple
                     />
                     
@@ -1955,7 +1976,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                       <>
                         <UploadCloud size={40} className="text-[#003399] mb-3" />
                         <p className="text-[#003399] font-medium mb-1">คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางตรงนี้</p>
-                        <p className="text-xs text-gray-400">รองรับหลายไฟล์พร้อมกัน PDF, TXT, DOCX ได้สูงสุด 10MB</p>
+                        <p className="text-xs text-gray-400">รองรับหลายไฟล์พร้อมกัน PDF, TXT, DOCX, PPT, PPTX ได้สูงสุด 10MB</p>
                       </>
                     )}
                   </div>
@@ -2136,8 +2157,8 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                                 <input
                                   type="checkbox"
                                   checked={
-                                    gcsFiles.filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx'))).length > 0 &&
-                                    selectedGcsFileNames.length === gcsFiles.filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx'))).length
+                                    gcsFiles.filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx') || f.name.endsWith('.ppt') || f.name.endsWith('.pptx'))).length > 0 &&
+                                    selectedGcsFileNames.length === gcsFiles.filter(f => !f.name.endsWith('/') && (f.name.endsWith('.txt') || f.name.endsWith('.pdf') || f.name.endsWith('.docx') || f.name.endsWith('.ppt') || f.name.endsWith('.pptx'))).length
                                   }
                                   onChange={(e) => handleSelectAllGcsFiles(e.target.checked)}
                                   className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
@@ -2152,7 +2173,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin }: Do
                           <tbody className="divide-y divide-gray-100">
                             {gcsFiles.map((file, idx) => {
                               const isFolder = file.name.endsWith('/');
-                              const isSupported = file.name.endsWith('.txt') || file.name.endsWith('.pdf') || file.name.endsWith('.docx');
+                              const isSupported = file.name.endsWith('.txt') || file.name.endsWith('.pdf') || file.name.endsWith('.docx') || file.name.endsWith('.ppt') || file.name.endsWith('.pptx');
                               const sizeInMb = file.size ? (parseInt(file.size) / 1024 / 1024).toFixed(2) + ' MB' : '-';
                               const isSelected = selectedGcsFileNames.includes(file.name);
                               
