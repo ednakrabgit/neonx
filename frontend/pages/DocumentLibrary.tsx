@@ -1305,11 +1305,35 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
   const categories = ['ดูทั้งหมด', 'ข้อมูล คปภ', 'กฎระเบียบและวิธีการปฏิบัติของศูนย์ฝึกฯ', 'เอกสารประกอบการอบรม', 'อื่นๆ'];
 
   const filteredDocs = documents.filter(doc => {
-    const matchesSearch = doc.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          doc.tags.toLowerCase().includes(searchTerm.toLowerCase());
+    if (!searchTerm.trim()) {
+      const matchesCategory = activeCategory === 'ดูทั้งหมด' || doc.category === activeCategory;
+      return matchesCategory;
+    }
+
+    const sLower = searchTerm.toLowerCase().trim();
+    const cleanSearch = sLower.replace(/ตว\.0?1|ตว\.1|ตว01|ตว1/gi, 'ตว');
+
+    const matchesSearch = 
+      doc.title.toLowerCase().includes(sLower) || 
+      doc.title.toLowerCase().includes(cleanSearch) ||
+      doc.tags.toLowerCase().includes(sLower) ||
+      doc.tags.toLowerCase().includes(cleanSearch) ||
+      doc.content.toLowerCase().includes(sLower) ||
+      doc.content.toLowerCase().includes(cleanSearch) ||
+      doc.category.toLowerCase().includes(sLower) ||
+      (doc.source && doc.source.toLowerCase().includes(sLower));
+
     const matchesCategory = activeCategory === 'ดูทั้งหมด' || doc.category === activeCategory;
     return matchesSearch && matchesCategory;
   });
+
+  React.useEffect(() => {
+    if (filteredDocs.length > 0) {
+      if (!selectedDocId || !filteredDocs.some(d => d.id === selectedDocId)) {
+        setSelectedDocId(filteredDocs[0].id);
+      }
+    }
+  }, [searchTerm, activeCategory, documents]);
 
   const handleSelectDoc = (id: string) => {
     setSelectedDocId(id);
@@ -1765,8 +1789,21 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="ค้นหาชื่อ แฟ้ม ทฤษฎี หรือหัวข้อ..." 
-              className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2]"
+              className="w-full pl-9 pr-8 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2]"
             />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  onClearInitialSearch?.();
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5 rounded-full hover:bg-gray-200 transition-colors"
+                title="ล้างคำค้นหา"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {categories.map(cat => (
@@ -1861,9 +1898,22 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
               ))}
             </div>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center p-8 text-center">
-              <Folder size={32} className="text-gray-200 mb-2" />
-              <p className="text-sm text-gray-400">ไม่พบแฟ้มผลลัพธ์ดังกล่าว</p>
+            <div className="h-full flex flex-col items-center justify-center p-6 text-center">
+              <Folder size={36} className="text-gray-300 mb-2" />
+              <p className="text-sm font-semibold text-gray-700 mb-1">ไม่พบแฟ้มผลลัพธ์ที่ตรงกับคำค้นหา</p>
+              {searchTerm && <p className="text-xs text-gray-400 mb-3 font-mono">"{searchTerm}"</p>}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setActiveCategory('ดูทั้งหมด');
+                  onClearInitialSearch?.();
+                }}
+                className="px-3 py-1.5 bg-[#0033A2] hover:bg-[#002880] text-white text-xs font-semibold rounded-lg shadow-sm transition-all cursor-pointer flex items-center gap-1"
+              >
+                <Eraser size={13} />
+                <span>ล้างคำค้นหาและดูเอกสารทั้งหมด ({documents.length})</span>
+              </button>
             </div>
           )}
         </div>

@@ -110,7 +110,16 @@ export default function App() {
       />
       
       <main className="flex-1 min-h-0 max-w-[1400px] w-full mx-auto p-2 sm:p-4 flex flex-col gap-2 sm:gap-4 overflow-hidden">
-        <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} isAdmin={isAdmin} />
+        <TabNavigation 
+          activeTab={activeTab} 
+          onTabChange={(tab) => {
+            if (tab === TabType.DOCS && activeTab !== TabType.DOCS) {
+              setDocSearchQuery('');
+            }
+            setActiveTab(tab);
+          }} 
+          isAdmin={isAdmin} 
+        />
         
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {renderContent()}
