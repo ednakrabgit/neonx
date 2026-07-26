@@ -115,10 +115,17 @@ function extractDocReferences(text: string, documents: DocItem[]) {
 
   for (const refName of matches) {
     const cleanRef = refName.replace(/^FAQ\s*-\s*/i, '').trim();
-    const doc = documents.find(d => 
-      d.title.toLowerCase().includes(cleanRef.toLowerCase()) || 
-      cleanRef.toLowerCase().includes(d.title.toLowerCase())
-    );
+    const normalizedRef = cleanRef.replace(/ตว\.0?1|ตว\.1|ตว01|ตว1/gi, 'ตว').toLowerCase();
+
+    const doc = documents.find(d => {
+      const dTitleNorm = d.title.toLowerCase().replace(/ตว\.0?1|ตว\.1|ตว01|ตว1/gi, 'ตว');
+      return (
+        d.title.toLowerCase().includes(cleanRef.toLowerCase()) || 
+        cleanRef.toLowerCase().includes(d.title.toLowerCase()) ||
+        dTitleNorm.includes(normalizedRef) ||
+        normalizedRef.includes(dTitleNorm)
+      );
+    });
     if (doc && !foundDocs.some(d => d.id === doc.id)) {
       foundDocs.push(doc);
     }
@@ -410,17 +417,19 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
       if (apiKey === 'MOCK_API_KEY') {
         setTimeout(() => {
           const queryLower = userMsg.text.toLowerCase();
+          const cleanQuery = queryLower.replace(/ตว\.0?1|ตว\.1|ตว01|ตว1/gi, 'ตว').trim();
           let foundAnswer = '';
 
           const hasTagMatch = (tags: string) => {
             if (!tags) return false;
             const tagList = tags.split(',').map(t => t.trim().toLowerCase()).filter(t => t.length > 0);
-            return tagList.some(tag => queryLower.includes(tag) || tag.includes(queryLower));
+            return tagList.some(tag => queryLower.includes(tag) || tag.includes(queryLower) || cleanQuery.includes(tag));
           };
 
           const matchedFaq = faqs.find(f => 
             f.question.toLowerCase().includes(queryLower) || 
             queryLower.includes(f.question.toLowerCase()) ||
+            f.question.toLowerCase().includes(cleanQuery) ||
             hasTagMatch(f.tags)
           );
 
@@ -429,34 +438,41 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
             if (matchedFaq.youtubeUrl) foundAnswer += `\nดูเพิ่มเติม (YouTube): [${matchedFaq.youtubeUrl}](${matchedFaq.youtubeUrl})`;
             if (matchedFaq.videoUrl) foundAnswer += `\nดูเพิ่มเติม (Video): [${matchedFaq.videoUrl}](${matchedFaq.videoUrl})`;
           } else {
-            const matchedDoc = documents.find(d => 
-              d.title.toLowerCase().includes(queryLower) || 
-              queryLower.includes(d.title.toLowerCase()) ||
-              hasTagMatch(d.tags) ||
-              d.content.toLowerCase().includes(queryLower)
-            );
+            const matchedDoc = documents.find(d => {
+              const dTitleNorm = d.title.toLowerCase().replace(/ตว\.0?1|ตว\.1|ตว01|ตว1/gi, 'ตว');
+              return (
+                d.title.toLowerCase().includes(queryLower) || 
+                queryLower.includes(d.title.toLowerCase()) ||
+                dTitleNorm.includes(cleanQuery) ||
+                cleanQuery.includes(dTitleNorm) ||
+                hasTagMatch(d.tags) ||
+                d.content.toLowerCase().includes(queryLower) ||
+                d.content.toLowerCase().includes(cleanQuery)
+              );
+            });
 
             if (matchedDoc) {
-               let snippet = matchedDoc.content;
-               if (snippet.length > 300) {
-                 const matchIndex = snippet.toLowerCase().indexOf(queryLower);
-                 if (matchIndex !== -1) {
-                   const start = Math.max(0, matchIndex - 50);
-                   const end = Math.min(snippet.length, matchIndex + 250);
+               let cleanContent = matchedDoc.content.replace(/<[^>]*>?/gm, '').trim();
+               let snippet = cleanContent;
+               if (snippet.length > 280) {
+                 const matchIndex = snippet.toLowerCase().indexOf(cleanQuery);
+                 if (matchIndex !== -1 && matchIndex < snippet.length - 100) {
+                   const start = Math.max(0, matchIndex - 20);
+                   const end = Math.min(snippet.length, matchIndex + 260);
                    snippet = (start > 0 ? "..." : "") + snippet.substring(start, end) + "...";
                  } else {
-                   snippet = snippet.substring(0, 300) + '...';
+                   snippet = snippet.substring(0, 280) + '...';
                  }
                }
-               foundAnswer = `จากข้อมูลในคลังเอกสาร พบข้อมูลที่เกี่ยวข้องดังนี้ค่ะ:\n\n${snippet}\n\n📄 **อ้างอิงเอกสารศูนย์ฝึก:** ${matchedDoc.title}`;
+               foundAnswer = `สำหรับรายละเอียดใน **${matchedDoc.title}** สรุปโดยสังเขปดังนี้ค่ะ:\n\n${snippet}\n\n📄 **อ้างอิงเอกสารศูนย์ฝึก:** ${matchedDoc.title}`;
                if (matchedDoc.youtubeUrl) foundAnswer += `\nดูเพิ่มเติม (YouTube): [${matchedDoc.youtubeUrl}](${matchedDoc.youtubeUrl})`;
                if (matchedDoc.videoUrl) foundAnswer += `\nดูเพิ่มเติม (Video): [${matchedDoc.videoUrl}](${matchedDoc.videoUrl})`;
             }
           }
 
           if (!foundAnswer) {
-            const inScopeKeywords = ['ประกัน', 'อบรม', 'คปภ', 'วิริยะ', 'สินไหม', 'ใบอนุญาต', 'สอบ', 'ต่ออายุ', 'รถยนต์', 'วินาศภัย'];
-            const isOutScope = !inScopeKeywords.some(k => queryLower.includes(k));
+            const inScopeKeywords = ['ประกัน', 'อบรม', 'คปภ', 'วิริยะ', 'สินไหม', 'ใบอนุญาต', 'สอบ', 'ต่ออายุ', 'รถยนต์', 'วินาศภัย', 'ตว'];
+            const isOutScope = !inScopeKeywords.some(k => queryLower.includes(k) || cleanQuery.includes(k));
 
             if (isOutScope) {
               foundAnswer = 'ระบบให้บริการเฉพาะข้อมูลด้านศูนย์ฝึกอบรมและพัฒนานักประกันภัย การประกันวินาศภัย และบริการที่เกี่ยวข้องเท่านั้นค่ะ';
@@ -508,9 +524,11 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
 ทำหน้าที่ตอบคำถามให้กับตัวแทน/นายหน้าประกันภัย
 คุณพูดจาสุภาพ เป็นมิตร ใช้สรรพนามแทนตัวเองว่า "ดิฉัน" ลงท้ายประโยคด้วย "ค่ะ/คะ"
 
-[ข้อกำหนดสำคัญเกี่ยวกับการระบุอ้างอิงเอกสารศูนย์ฝึก (CRITICAL INSTRUCTION FOR CITATION)]
-1. หากคำตอบของคุณมีข้อมูลหรือเนื้อหามาจาก [คลังเอกสารและสื่อการอบรม] หรือ [คำถามที่พบบ่อย (FAQ)] คุณ"ต้อง"ระบุอ้างอิงแหล่งที่มาไว้ที่บรรทัดสุดท้ายของคำตอบเสมอ
-2. ให้ใช้รูปแบบการเขียนอ้างอิงดังนี้:
+[ข้อกำหนดสำคัญ: ต้องดึงเนื้อหาจากเอกสารมาสรุปตอบสั้นๆ ทันที (CRITICAL SUMMARY RULE)]
+1. เมื่อผู้ใช้สอบถามถึงหัวข้อที่มีอยู่ใน [คลังเอกสารและสื่อการอบรม] หรือ [คำถามที่พบบ่อย (FAQ)] คุณ"ต้องนำเนื้อหาในเอกสารมาสรุปคำตอบแบบสั้น กระชับ ตรงประเด็น (concise summary)" ให้ผู้ใช้ทราบทันที
+2. ห้ามตอบว่า "ไม่พบรายละเอียดโดยตรง" หากมีเอกสารที่เกี่ยวข้องอยู่ในคลังเอกสาร แม้คำค้นหาของผู้ใช้จะพิมพ์สะกดหรือใช้ตัวเลขต่างกันเล็กน้อย (เช่น ตว.01, ตว.1, ตว, คู่มือ ตว) ให้เทียบเคียงกับเอกสารที่สอดคล้องที่สุด แล้วสรุปสาระสำคัญของเอกสารนั้นมาตอบทันที
+3. สรุปเนื้อหาให้เข้าใจง่าย กระชับ อ่านจบได้ใน 2-4 บรรทัด (ไม่ตอบสั้นเกินไปจนไร้สาระ และไม่ยาวเกินไปจนอ่านยาก)
+4. ระบุอ้างอิงแหล่งที่มาไว้ที่บรรทัดสุดท้ายของคำตอบเสมอในรูปแบบ:
    📄 **อ้างอิงเอกสารศูนย์ฝึก:** [ชื่อเอกสาร หรือชื่อหัวข้อ FAQ ที่นำข้อมูลมาตอบ]
 
 [คำถามที่พบบ่อย (FAQ)]
