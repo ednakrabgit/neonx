@@ -568,19 +568,36 @@ ${docContext}
       
       const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
       if (chunks && chunks.length > 0) {
-        const urls = chunks.map((chunk: any) => chunk.web?.uri).filter(Boolean);
-        if (urls.length > 0) {
-          const uniqueUrls = Array.from(new Set(urls));
-          const formattedUrls = uniqueUrls.map((url, index) => {
-            try {
-              const domain = new URL(url).hostname;
-              return `- [${domain} (แหล่งที่ ${index + 1})](${url})`;
-            } catch (e) {
-              return `- [แหล่งข้อมูลที่ ${index + 1}](${url})`;
+        const validSources = chunks
+          .map((chunk: any) => ({
+            title: chunk.web?.title?.trim() || '',
+            uri: chunk.web?.uri || ''
+          }))
+          .filter(s => s.uri || s.title);
+
+        if (validSources.length > 0) {
+          const seen = new Set();
+          const uniqueSources = validSources.filter(s => {
+            const key = s.title || s.uri;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+
+          const formattedUrls = uniqueSources.map((source, index) => {
+            let label = source.title;
+            if (!label) {
+              try {
+                const parsedHost = new URL(source.uri).hostname;
+                label = parsedHost !== 'vertexaisearch.cloud.google.com' ? parsedHost : `เว็บไซต์อ้างอิงที่ ${index + 1}`;
+              } catch (e) {
+                label = `เว็บไซต์อ้างอิงที่ ${index + 1}`;
+              }
             }
+            return `- [${label}](${source.uri})`;
           }).join('\n');
           
-          responseText += '\n\nแหล่งข้อมูลอ้างอิงภายนอก:\n' + formattedUrls;
+          responseText += '\n\n**แหล่งข้อมูลอ้างอิงภายนอก:**\n' + formattedUrls;
         }
       }
 
