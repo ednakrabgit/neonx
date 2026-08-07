@@ -12,7 +12,11 @@ import rateLimit from 'express-rate-limit';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
 import fs from 'fs';
+import dns from 'dns';
 import { fileURLToPath } from 'url';
+
+// Force Node.js to prioritize IPv4 DNS lookups on Windows (resolves getaddrinfo ENOTFOUND for storage.googleapis.com)
+dns.setDefaultResultOrder('ipv4first');
 
 const app = express();
 app.use(express.json({limit: process?.env?.API_PAYLOAD_MAX_SIZE || "7mb"}));
