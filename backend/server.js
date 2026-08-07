@@ -11,6 +11,7 @@ import fetch from 'node-fetch';
 import rateLimit from 'express-rate-limit';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const app = express();
@@ -804,7 +805,12 @@ app.get(/.*/, (req, res) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
     return res.status(404).send('Not Found');
   }
-  res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
+  const indexPath = path.join(__dirname, '../frontend/dist/index.html');
+  if (fs.existsSync(indexPath)) {
+    res.sendFile(indexPath);
+  } else {
+    res.status(200).send('API Server is running. In development mode, please open http://localhost:5173 for Frontend UI, or run "npm run build" to build frontend assets.');
+  }
 });
 
 const server = app.listen(PORT, API_BACKEND_HOST, () => {
