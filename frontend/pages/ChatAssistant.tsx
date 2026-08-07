@@ -416,7 +416,9 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
       
       if (apiKey === 'MOCK_API_KEY') {
         setTimeout(() => {
-          const queryLower = userMsg.text.toLowerCase();
+          const prevUserMsg = [...messages].reverse().find(m => m.role === 'user' && m.id !== userMsg.id);
+          const fullQueryText = prevUserMsg ? `${prevUserMsg.text} ${userMsg.text}` : userMsg.text;
+          const queryLower = fullQueryText.toLowerCase();
           const cleanQuery = queryLower.replace(/ตว\.0?1|ตว\.1|ตว01|ตว1/gi, 'ตว').trim();
           let foundAnswer = '';
 
@@ -544,6 +546,10 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
    📄 **อ้างอิงเอกสารศูนย์ฝึก:** [ชื่อเอกสาร หรือชื่อหัวข้อ FAQ ที่นำข้อมูลมาตอบ]
 6. ห้ามแสดงรหัสอ้างอิงหรือวงเล็บตัวเลข เช่น [cite: 1, 2, 3] หรือ [cite: ...] ในเนื้อหาตอบเด็ดขาด
 
+[ข้อกำหนดในการวิเคราะห์และตอบคำถามต่อเนื่อง (MULTI-TURN DIALOGUE CONTEXT)]
+1. คุณต้องอ่านและนำประวัติการสนทนาย้อนหลังทั้งหมดที่ผ่านมา มาวิเคราะห์เชื่อมโยงความหมายกับคำถามล่าสุดของผู้ใช้เสมอ
+2. หากผู้ใช้ถามคำถามสั้นๆ หรือถามเจาะจงต่อเนื่อง (เช่น "ถ้าเป็นตัวแทน...", "แล้วถ้าเป็นนายหน้าล่ะ...", "ต้องใช้กี่ชั่วโมง...", "แล้วถ้าสอบไม่ผ่านล่ะ...") ให้ระบุคำตอบที่เชื่อมโยงกับหัวข้อเดิมอย่างลื่นไหลและตรงประเด็น โดยตอบสรุปเนื้อหาที่ตรงกับสถานะที่ถามเพิ่มทันที
+
 [คำถามที่พบบ่อย (FAQ)]
 ${faqContext}
 
@@ -551,9 +557,25 @@ ${faqContext}
 ${docContext}
       `;
 
+      // Build multi-turn conversation history for Gemini API
+      const recentHistory = messages
+        .filter(m => m.id !== '1' && m.text && !m.text.includes('ขออภัยค่ะ เกิดข้อผิดพลาด'))
+        .slice(-10);
+
+      const conversationContents = [
+        ...recentHistory.map(m => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: m.text }]
+        })),
+        {
+          role: 'user',
+          parts: [{ text: userMsg.text }]
+        }
+      ];
+
       const response = await ai.models.generateContent({
         model: 'gemini-2.5-flash',
-        contents: userMsg.text,
+        contents: conversationContents,
         config: {
           systemInstruction: systemInstruction,
           temperature: 0.2,
