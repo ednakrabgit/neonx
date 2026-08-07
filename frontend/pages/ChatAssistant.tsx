@@ -301,6 +301,24 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
     }
   };
 
+  const isUnansweredResponse = (text: string) => {
+    if (!text) return false;
+    const t = text.toLowerCase();
+    const keywords = [
+      'ไม่พบข้อมูล',
+      'ไม่มีข้อมูล',
+      'ไม่ได้ระบุ',
+      'ไม่พบรายละเอียด',
+      'ไม่พบเอกสาร',
+      'ไม่สามารถหาคำตอบ',
+      'ติดต่อสอบถามโดยตรง',
+      'ขออภัยค่ะ ขณะนี้ดิฉันไม่พบ',
+      'ไม่พบบริบท',
+      'ขออภัยค่ะ ระบบขัดข้อง'
+    ];
+    return keywords.some(k => t.includes(k.toLowerCase())) || (t.includes('ขออภัย') && (t.includes('ไม่พบ') || t.includes('ไม่มี') || t.includes('ไม่ได้ระบุ') || t.includes('ติดต่อ')));
+  };
+
   const saveUnanswered = async (question: string) => {
     if (!sessionId) return;
     try {
@@ -516,7 +534,7 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
           setMessages(prev => [...prev, mockResponse]);
           setIsLoading(false);
           saveMessageToHistory('model', foundAnswer);
-          if (foundAnswer.includes('ขออภัยค่ะ ขณะนี้ดิฉันไม่พบข้อมูล')) {
+          if (isUnansweredResponse(foundAnswer)) {
             saveUnanswered(userMsg.text);
           }
         }, 1500);
@@ -640,7 +658,7 @@ ${docContext}
       setIsUserScrolledUp(false);
       setMessages(prev => [...prev, modelMsg]);
       saveMessageToHistory('model', responseText);
-      if (responseText.includes('ขออภัยค่ะ ขณะนี้ดิฉันไม่พบข้อมูล')) {
+      if (isUnansweredResponse(responseText)) {
         saveUnanswered(userMsg.text);
       }
     } catch (error) {

@@ -86,6 +86,23 @@ export const DEFAULT_FAQS: FAQItem[] = [
   }
 ];
 
+export const DEFAULT_UNANSWERED_QUESTIONS: UnansweredQuestion[] = [
+  {
+    id: 'unans-101',
+    date: '22 ก.ค. 2569 10:15',
+    question: 'มีศูนย์สอบ คปภ. สัญจร ต่างจังหวัด ที่เปิดสอบในเดือนนี้จังหวัดใดบ้าง',
+    category: 'ใบอนุญาต / การอบรม',
+    sessionId: 'SESSION-108'
+  },
+  {
+    id: 'unans-102',
+    date: '22 ก.ค. 2569 11:30',
+    question: 'ชำระค่าธรรมเนียมต่ออายุใบอนุญาตผ่านสแกน QR Code พร้อมเพย์ได้หรือไม่',
+    category: 'ค่าธรรมเนียม / การชำระเงิน',
+    sessionId: 'SESSION-112'
+  }
+];
+
 /**
  * StorageService
  * 
@@ -233,7 +250,7 @@ export const StorageService = {
       const response = await fetch('/api/unanswered-questions');
       if (response.ok) {
         const data = await response.json();
-        if (Array.isArray(data)) {
+        if (Array.isArray(data) && data.length > 0) {
           localStorage.setItem('iptc_unanswered_questions', JSON.stringify(data));
           return data;
         }
@@ -242,7 +259,15 @@ export const StorageService = {
       console.warn('[StorageService] Error getting unanswered questions from backend:', e);
     }
     const localData = localStorage.getItem('iptc_unanswered_questions');
-    return localData ? JSON.parse(localData) : [];
+    if (localData) {
+      try {
+        const parsed = JSON.parse(localData);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch (e) {}
+    }
+    return DEFAULT_UNANSWERED_QUESTIONS;
   },
 
   async saveUnansweredQuestions(questions: UnansweredQuestion[]): Promise<void> {
