@@ -2,28 +2,119 @@ import { DocItem, FAQItem, ChatSession, UnansweredQuestion } from '../types.ts';
 
 const GCS_BUCKET_NAME = 'viriyah-knowledge-base';
 
+export const DEFAULT_DOCUMENTS: DocItem[] = [
+  {
+    id: 'doc-101',
+    title: 'ประกาศ คปภ. เรื่อง กำหนดหลักสูตร อบรม และอัตราค่าธรรมเนียมใบอนุญาตประกันวินาศภัย',
+    category: 'ระเบียบ คปภ.',
+    content: `คู่มือระเบียบและข้อบังคับ สำนักงาน คปภ. เกี่ยวกับการขอรับและต่ออายุใบอนุญาตตัวแทน/นายหน้าประกันวินาศภัย พ.ศ. 2564
+
+1. อัตราค่าธรรมเนียมการต่ออายุใบอนุญาต (ตามระเบียบ คปภ.):
+* สำหรับบุคคลธรรมดา (ตัวแทนประกันวินาศภัย และ นายหน้าประกันวินาศภัย):
+  * การต่ออายุใบอนุญาต ครั้งที่ 1 และครั้งที่ 2 (มีอายุ 1 ปี): ค่าธรรมเนียม 200 บาท
+  * การต่ออายุใบอนุญาต ครั้งที่ 3 เป็นต้นไป (มีอายุ 5 ปี): ค่าธรรมเนียม 800 บาท
+* สำหรับนิติบุคคล (นายหน้าประกันวินาศภัย):
+  * การต่ออายุใบอนุญาตประเภท 1 ปี: ค่าธรรมเนียม 5,000 บาท
+  * การต่ออายุใบอนุญาตประเภท 5 ปี: ค่าธรรมเนียม 20,000 บาท
+
+2. การอบรมความรู้ตามหลักสูตรขอต่ออายุใบอนุญาต (CPD):
+* การต่ออายุครั้งที่ 1 (อายุ 1 ปี): ผ่านการอบรม 10 ชั่วโมง
+* การต่ออายุครั้งที่ 2 (อายุ 1 ปี): ผ่านการอบรม 10 ชั่วโมง
+* การต่ออายุครั้งที่ 3 (อายุ 1 ปี): ผ่านการอบรม 10 ชั่วโมง
+* การต่ออายุครั้งที่ 4 เป็นต้นไป (อายุ 5 ปี): ผ่านการอบรม 50 ชั่วโมง (หรืออบรมเก็บสะสมรายปีตามเกณฑ์ คปภ.)
+
+3. เอกสารที่ต้องใช้ในการยื่นต่ออายุ:
+- สำเนาบัตรประชาชนพร้อมลงนามรับรองสำเนา
+- รูปถ่าย 1 นิ้ว (ไม่เกิน 6 เดือน)
+- หนังสือรับรองผ่านการอบรม CPD
+- หลักฐานการชำระค่าธรรมเนียม`,
+    tags: 'ค่าธรรมเนียม, ต่ออายุ, ใบอนุญาต, คปภ, 200 บาท, 800 บาท, 5000 บาท, 20000 บาท, บุคคลธรรมดา, นิติบุคคล, อบรม, CPD, เอกสาร',
+    moreInfoUrl: 'https://www.oic.or.th'
+  },
+  {
+    id: 'doc-102',
+    title: 'คู่มือเตรียมสอบใบอนุญาตตัวแทนประกันวินาศภัย (หมวดจรรยาบรรณและหลักการประกันภัย)',
+    category: 'คู่มือการสอบ',
+    content: `หลักเกณฑ์และเนื้อหาการสอบขอรับใบอนุญาตตัวแทนและนายหน้าประกันวินาศภัย สำนักงาน คปภ.
+
+1. เกณฑ์คะแนนการสอบผ่าน:
+- หมวดจรรยาบรรณและศีลธรรมตัวแทนประกันภัย: ต้องได้คะแนนไม่น้อยกว่า 70% (14 ข้อจาก 20 ข้อ)
+- หมวดวิชาความรู้ทั่วไปและกฎหมายประกันวินาศภัย: ต้องได้คะแนนรวมทุกหมวดไม่น้อยกว่า 60%
+
+2. ขั้นตอนหลังสอบผ่าน:
+- เข้ารับการอบรมหลักสูตร "ขอรับใบอนุญาตเป็นตัวแทน/นายหน้าประกันวินาศภัย" (อบรม 12 ชั่วโมง)
+- ยื่นคำขอรับใบอนุญาตพร้อมชำระค่าธรรมเนียมขอรับใบอนุญาต 300 บาท`,
+    tags: 'สอบ, ใบอนุญาต, คปภ, เกณฑ์ผ่าน, จรรยาบรรณ, 70%, 60%, ค่าธรรมเนียม',
+    moreInfoUrl: 'https://www.oic.or.th'
+  }
+];
+
+export const DEFAULT_FAQS: FAQItem[] = [
+  {
+    id: 'faq-201',
+    question: 'ค่าธรรมเนียมต่อใบอนุญาตเท่าไหร่',
+    category: 'ข้อมูล คปภ',
+    answer: `ค่าธรรมเนียมการต่ออายุใบอนุญาตตัวแทนและนายหน้าประกันวินาศภัย มีรายละเอียดตามที่ คปภ. กำหนดดังนี้ค่ะ:
+
+* **สำหรับบุคคลธรรมดา (ตัวแทนประกันวินาศภัย และ นายหน้าประกันวินาศภัย)**
+  * การต่ออายุใบอนุญาต **ครั้งที่ 1 และครั้งที่ 2** (มีอายุ 1 ปี): ค่าธรรมเนียม **200 บาท**
+  * การต่ออายุใบอนุญาต **ครั้งที่ 3 เป็นต้นไป** (มีอายุ 5 ปี): ค่าธรรมเนียม **800 บาท**
+
+* **สำหรับนิติบุคคล (นายหน้าประกันวินาศภัย)**
+  * การต่ออายุใบอนุญาตประเภท 1 ปี: ค่าธรรมเนียม **5,000 บาท**
+  * การต่ออายุใบอนุญาตประเภท 5 ปี: ค่าธรรมเนียม **20,000 บาท**`,
+    tags: 'ค่าธรรมเนียม, ต่ออายุ, ใบอนุญาต, เท่าไหร่, 200 บาท, 800 บาท, 5000 บาท, 20000 บาท, คปภ, บุคคลธรรมดา, นิติบุคคล'
+  },
+  {
+    id: 'faq-202',
+    question: 'การต่ออายุใบอนุญาตครั้งที่ 4 ต้องอบรมกี่ชั่วโมง',
+    category: 'การอบรม CPD',
+    answer: 'การต่ออายุใบอนุญาตตัวแทน/นายหน้าประกันวินาศภัย ครั้งที่ 4 เป็นต้นไป (ใบอนุญาตอายุ 5 ปี) จะต้องผ่านการอบรมหลักสูตรต่ออายุใบอนุญาต (CPD) รวมทั้งสิ้น 50 ชั่วโมงค่ะ โดยสามารถอบรมเก็บสะสมชั่วโมงรายปีตามหลักเกณฑ์ที่ คปภ. กำหนดได้ค่ะ',
+    tags: 'ต่ออายุ, ครั้งที่ 4, 50 ชั่วโมง, CPD, อบรม, คปภ'
+  },
+  {
+    id: 'faq-203',
+    question: 'ต่อใบอนุญาตใช้เอกสารอะไรบ้าง',
+    category: 'ข้อมูล คปภ',
+    answer: `เอกสารสำคัญที่ต้องใช้ในการยื่นขอต่ออายุใบอนุญาตตัวแทน/นายหน้าประกันวินาศภัย ได้แก่:
+1. สำเนาบัตรประชาชน (พร้อมลงนามรับรองสำเนาถูกต้อง)
+2. รูปถ่ายหน้าตรง ขนาด 1 นิ้ว (ถ่ายไว้ไม่เกิน 6 เดือน)
+3. หนังสือรับรองผ่านการอบรมหลักสูตรขอต่ออายุใบอนุญาต (CPD) ตามเกณฑ์ คปภ.
+4. สำเนาใบอนุญาตเดิม
+5. หลักฐานการชำระค่าธรรมเนียมการต่ออายุใบอนุญาต`,
+    tags: 'ต่อใบอนุญาต, เอกสาร, บัตรประชาชน, รูปถ่าย, หนังสือรับรอง, CPD'
+  }
+];
+
 /**
  * StorageService
  * 
- * Used for persisting documents, faqs, chat sessions, and unanswered questions in localStorage.
+ * Used for persisting documents, faqs, chat sessions, and unanswered questions in localStorage and GCS.
  */
 export const StorageService = {
   async getDocuments(): Promise<DocItem[]> {
     try {
       console.log(`[GCS] Real download of documents.json from gs://${GCS_BUCKET_NAME}/...`);
       const response = await fetch('/api/documents');
-      if (!response.ok) {
-        throw new Error(`Failed: ${response.statusText}`);
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data) && data.length > 0) {
+          return data;
+        }
       }
-      return await response.json();
     } catch (e) {
-      console.warn('[StorageService] Error loading documents from real GCS, falling back to localStorage:', e);
-      const data = localStorage.getItem('gcs_mock_documents');
-      if (data) {
-        return JSON.parse(data).filter((d: any) => d.id !== '1' && d.title !== 'หลักการประกันวินาศภัย บทที่ 1-3');
-      }
-      return [];
+      console.warn('[StorageService] Error loading documents from real GCS, falling back to localStorage/defaults:', e);
     }
+    const localData = localStorage.getItem('gcs_mock_documents');
+    if (localData) {
+      try {
+        const parsed = JSON.parse(localData);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch (err) {}
+    }
+    return DEFAULT_DOCUMENTS;
   },
 
   async saveDocuments(docs: DocItem[]): Promise<void> {
@@ -47,18 +138,25 @@ export const StorageService = {
     try {
       console.log(`[GCS] Real download of faqs.json from gs://${GCS_BUCKET_NAME}/...`);
       const response = await fetch('/api/faqs');
-      if (!response.ok) {
-        throw new Error(`Failed: ${response.statusText}`);
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data) && data.length > 0) {
+          return data;
+        }
       }
-      return await response.json();
     } catch (e) {
-      console.warn('[StorageService] Error loading faqs from real GCS, falling back to localStorage:', e);
-      const data = localStorage.getItem('gcs_mock_faqs');
-      if (data) {
-        return JSON.parse(data).filter((f: any) => f.id !== '1' && f.question !== 'การต่ออายุใบอนุญาตครั้งที่ 4 ต้องอบรมกี่ชั่วโมง?');
-      }
-      return [];
+      console.warn('[StorageService] Error loading faqs from real GCS, falling back to localStorage/defaults:', e);
     }
+    const localData = localStorage.getItem('gcs_mock_faqs');
+    if (localData) {
+      try {
+        const parsed = JSON.parse(localData);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch (err) {}
+    }
+    return DEFAULT_FAQS;
   },
 
   async saveFaqs(faqs: FAQItem[]): Promise<void> {
