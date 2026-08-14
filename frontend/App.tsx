@@ -21,7 +21,7 @@ export default function App() {
     }
     setActiveTab(TabType.DOCS);
   };
-  
+
   // Auth State
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [adminPassword, setAdminPassword] = useState<string>('Pass@1234');
@@ -104,23 +104,23 @@ export default function App() {
 
   return (
     <div className="h-screen h-[100dvh] flex flex-col bg-gray-100 overflow-hidden">
-      <Header 
-        isAdmin={isAdmin} 
-        onUserClick={() => isAdmin ? handleLogout() : setShowLoginModal(true)} 
+      <Header
+        isAdmin={isAdmin}
+        onUserClick={() => isAdmin ? handleLogout() : setShowLoginModal(true)}
       />
-      
+
       <main className="flex-1 min-h-0 max-w-[1400px] w-full mx-auto p-2 sm:p-4 flex flex-col gap-2 sm:gap-4 overflow-hidden">
-        <TabNavigation 
-          activeTab={activeTab} 
+        <TabNavigation
+          activeTab={activeTab}
           onTabChange={(tab) => {
             if (tab === TabType.DOCS && activeTab !== TabType.DOCS) {
               setDocSearchQuery('');
             }
             setActiveTab(tab);
-          }} 
-          isAdmin={isAdmin} 
+          }}
+          isAdmin={isAdmin}
         />
-        
+
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {renderContent()}
         </div>
@@ -162,13 +162,13 @@ export default function App() {
               {loginError && <p className="text-red-500 text-xs mt-1.5 font-medium">{loginError}</p>}
             </div>
             <div className="flex justify-end gap-2">
-              <button 
+              <button
                 onClick={() => { setShowLoginModal(false); setLoginError(''); }}
                 className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-medium transition-colors"
               >
                 ยกเลิก
               </button>
-              <button 
+              <button
                 onClick={handleLogin}
                 className="px-5 py-2 bg-[#0033A2] hover:bg-[#002880] text-white rounded-xl text-sm font-semibold shadow-md transition-all cursor-pointer"
               >
