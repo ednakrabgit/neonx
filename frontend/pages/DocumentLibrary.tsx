@@ -3328,47 +3328,6 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                 รายละเอียดเอกสาร
               </div>
               <div className="flex items-center gap-2">
-                {/* Download Button */}
-                {!isEditing && (
-                  <div className="relative group">
-                    <button 
-                      onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
-                      className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                      title="ดาวน์โหลดเอกสารนี้ลงเครื่อง"
-                    >
-                      <Download size={14} />
-                      <span>ดาวน์โหลด</span>
-                    </button>
-                    <div className="absolute right-0 top-full mt-1 hidden group-hover:flex flex-col bg-white border border-gray-200 rounded-xl shadow-lg py-1.5 w-44 z-20 text-xs">
-                      <button
-                        onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
-                        className="px-3 py-2 text-left hover:bg-emerald-50 text-gray-700 hover:text-emerald-700 flex items-center gap-2 font-medium"
-                      >
-                        <FileText size={14} className="text-emerald-600" />
-                        <span>ไฟล์ข้อความ (.txt)</span>
-                      </button>
-                      <button
-                        onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
-                        className="px-3 py-2 text-left hover:bg-blue-50 text-gray-700 hover:text-blue-700 flex items-center gap-2 font-medium"
-                      >
-                        <File size={14} className="text-blue-600" />
-                        <span>ไฟล์ Word (.doc)</span>
-                      </button>
-                      {selectedDoc.downloadUrl && (
-                        <a
-                          href={selectedDoc.downloadUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-2 text-left hover:bg-orange-50 text-gray-700 hover:text-orange-700 flex items-center gap-2 font-medium border-t border-gray-100"
-                        >
-                          <ExternalLink size={14} className="text-orange-600" />
-                          <span>ลิงก์ไฟล์ต้นฉบับ ↗</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 {isAdmin && (
                   <>
                     {!isEditing ? (
@@ -3473,30 +3432,10 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                 <div className="max-w-3xl mx-auto">
                   <div className="mb-6">
                     <h2 className="text-2xl font-bold text-gray-800 mb-2">{selectedDoc.title}</h2>
-                    <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500">
+                    <div className="flex items-center gap-4 text-sm text-gray-500">
                       <span className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-md font-medium">{selectedDoc.category}</span>
                       <span>นำเข้าเมื่อ: {selectedDoc.date}</span>
                       <span className="uppercase bg-gray-100 px-2 py-0.5 rounded text-xs">Source: {selectedDoc.source}</span>
-
-                      {/* Download Buttons in metadata bar */}
-                      <div className="flex items-center gap-2 ml-auto">
-                        <button
-                          onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors border border-slate-200 cursor-pointer"
-                          title="ดาวน์โหลดเนื้อหาเป็นไฟล์ .txt"
-                        >
-                          <Download size={12} className="text-emerald-600" />
-                          <span>ดาวน์โหลด .txt</span>
-                        </button>
-                        <button
-                          onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors border border-slate-200 cursor-pointer"
-                          title="ดาวน์โหลดเนื้อหาเป็นไฟล์ Word .doc"
-                        >
-                          <FileText size={12} className="text-blue-600" />
-                          <span>ดาวน์โหลด Word</span>
-                        </button>
-                      </div>
                     </div>
                   </div>
 
