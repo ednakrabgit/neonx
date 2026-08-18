@@ -469,7 +469,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
             content: content,
             tags: generated,
             source: 'gcs',
-            date: new Date().toLocaleDateString('th-TH')
+            date: new Date().toLocaleDateString('th-TH'),
+            downloadUrl: `/api/gcs/objects/${encodeURIComponent(name)}?download=1`,
+            fileName: name.split('/').pop() || name
           };
           
           updatedDocs = [newDoc, ...updatedDocs];
@@ -540,6 +542,10 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
       setIsFetchingGcsFile(false);
     }
   };
+
+  React.useEffect(() => {
+    fetchGcsFiles();
+  }, []);
 
   React.useEffect(() => {
     if (showUploadForm && activeUploadTab === 'gcs') {
@@ -1305,6 +1311,68 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
 
   const categories = ['ดูทั้งหมด', 'ข้อมูล คปภ', 'กฎระเบียบและวิธีการปฏิบัติของศูนย์ฝึกฯ', 'เอกสารประกอบการอบรม', 'อื่นๆ'];
 
+  const findOriginalGcsFile = (doc: DocItem) => {
+    if (!doc) return null;
+    if (doc.downloadUrl) {
+      const isExt = doc.downloadUrl.startsWith('http') && !doc.downloadUrl.includes('/api/gcs/objects');
+      return {
+        url: doc.downloadUrl,
+        name: doc.fileName || (doc.title + (doc.downloadUrl.includes('.pdf') ? '.pdf' : '')),
+        isExternal: isExt
+      };
+    }
+    // Dynamic search against GCS files
+    const cleanDocTitle = doc.title.toLowerCase().trim().replace(/[/\\?%*:|"<>_]/g, ' ');
+    const match = gcsFiles.find(f => {
+      const fName = f.name.split('/').pop() || f.name;
+      const fNameWithoutExt = fName.replace(/\.[^/.]+$/, "").toLowerCase().trim().replace(/[/\\?%*:|"<>_]/g, ' ');
+      return fNameWithoutExt === cleanDocTitle || cleanDocTitle.includes(fNameWithoutExt) || fNameWithoutExt.includes(cleanDocTitle);
+    });
+    if (match) {
+      const fName = match.name.split('/').pop() || match.name;
+      return {
+        url: `/api/gcs/objects/${encodeURIComponent(match.name)}?download=1`,
+        name: fName,
+        size: match.size,
+        contentType: match.contentType,
+        isExternal: false
+      };
+    }
+    return null;
+  };
+
+  const uploadRawFileToGcs = async (file: globalThis.File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const resultStr = reader.result as string;
+          const base64Data = resultStr.includes(',') ? resultStr.split(',')[1] : resultStr;
+          const res = await fetch('/api/gcs/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fileName: file.name,
+              fileData: base64Data,
+              contentType: file.type || 'application/octet-stream'
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            resolve(data.downloadUrl || `/api/gcs/objects/${encodeURIComponent(file.name)}?download=1`);
+          } else {
+            resolve('');
+          }
+        } catch (err) {
+          console.warn('Upload to GCS failed:', err);
+          resolve('');
+        }
+      };
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleDownloadDocument = (doc: DocItem, format: 'txt' | 'doc' | 'print' = 'txt') => {
     if (!doc) return;
 
@@ -1444,6 +1512,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
           const file = selectedFiles[i];
           const title = file.name.split('.')[0];
           const extractedText = await extractTextFromFile(file);
+          const rawDownloadUrl = await uploadRawFileToGcs(file);
           
           // Auto-generate tags for this specific file
           const generated = generate20Tags(title, extractedText);
@@ -1457,7 +1526,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
             content: extractedText,
             tags: combinedTags,
             source: 'local',
-            date: new Date().toLocaleDateString('th-TH')
+            date: new Date().toLocaleDateString('th-TH'),
+            downloadUrl: rawDownloadUrl || undefined,
+            fileName: file.name
           };
           updatedDocs = [newDoc, ...updatedDocs];
         }
@@ -1485,20 +1556,33 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
     setIsUploadingToGCS(true);
     let updatedDocs: DocItem[];
 
+    let rawDownloadUrl = formData.downloadUrl;
+    let rawFileName = formData.fileName;
+    if (selectedFiles.length === 1) {
+      const file = selectedFiles[0];
+      const uploadedUrl = await uploadRawFileToGcs(file);
+      if (uploadedUrl) {
+        rawDownloadUrl = uploadedUrl;
+        rawFileName = file.name;
+      }
+    }
+
     if (isEditing && selectedDocId) {
       // Update
       updatedDocs = documents.map(d => 
-        d.id === selectedDocId ? { ...d, ...formData } : d
+        d.id === selectedDocId ? { ...d, ...formData, downloadUrl: rawDownloadUrl || d.downloadUrl, fileName: rawFileName || d.fileName } : d
       );
     } else {
       // Create
       const newDoc: DocItem = {
         id: Date.now().toString(),
         ...formData,
+        downloadUrl: rawDownloadUrl || undefined,
+        fileName: rawFileName || undefined,
         source: activeUploadTab,
         date: new Date().toLocaleDateString('th-TH')
       };
-      updatedDocs = [newDoc, ...documents];
+      updatedDocs = [newDoc, ...updatedDocs];
     }
 
     try {
@@ -3439,54 +3523,64 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                     </div>
                   </div>
 
-                  {/* Prominent Download Banner Card */}
-                  {selectedDoc.downloadUrl ? (
-                    <div className="mb-6 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-4 shadow-sm">
-                      <div className="flex items-center gap-3 overflow-hidden">
-                        <div className="w-10 h-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
-                          <Download size={20} />
+                  {/* Prominent Original Full Document Download Banner */}
+                  {(() => {
+                    const originalFile = findOriginalGcsFile(selectedDoc);
+                    const fileNameToDisplay = originalFile?.name || (selectedDoc.fileName || selectedDoc.title);
+                    const ext = fileNameToDisplay.split('.').pop()?.toUpperCase() || (originalFile ? 'FILE' : 'DOC');
+                    const isPdf = fileNameToDisplay.toLowerCase().endsWith('.pdf') || originalFile?.contentType?.includes('pdf') || selectedDoc.title.toLowerCase().includes('pdf');
+                    const isDocx = fileNameToDisplay.toLowerCase().endsWith('.docx') || fileNameToDisplay.toLowerCase().endsWith('.doc');
+                    const isPpt = fileNameToDisplay.toLowerCase().endsWith('.pptx') || fileNameToDisplay.toLowerCase().endsWith('.ppt');
+
+                    return (
+                      <div className="mb-6 p-4 sm:p-5 bg-gradient-to-r from-blue-50/90 via-indigo-50/70 to-blue-50/90 border border-blue-200 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+                        <div className="flex items-center gap-3.5 overflow-hidden">
+                          <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm font-bold text-xs sm:text-sm text-white ${
+                            isPdf ? 'bg-red-600' : isDocx ? 'bg-blue-600' : isPpt ? 'bg-orange-500' : 'bg-[#003399]'
+                          }`}>
+                            {isPdf ? 'PDF' : isDocx ? 'DOC' : isPpt ? 'PPT' : <FileDown size={22} />}
+                          </div>
+                          <div className="overflow-hidden">
+                            <div className="font-bold text-gray-900 text-sm sm:text-base flex items-center gap-2">
+                              <span>ดาวน์โหลดเอกสารต้นฉบับฉบับเต็ม</span>
+                              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full uppercase ${
+                                isPdf ? 'bg-red-100 text-red-700 border border-red-200' : 'bg-blue-100 text-blue-800 border border-blue-200'
+                              }`}>
+                                {isPdf ? '.PDF' : `.${ext}`}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-600 truncate max-w-lg mt-0.5 font-medium">
+                              {fileNameToDisplay.includes('.') ? fileNameToDisplay : `${fileNameToDisplay}.${isPdf ? 'pdf' : isDocx ? 'docx' : 'doc'}`}
+                            </p>
+                          </div>
                         </div>
-                        <div className="overflow-hidden">
-                          <div className="font-bold text-emerald-950 text-sm">ลิงก์ดาวน์โหลดเอกสารต้นฉบับ</div>
-                          <p className="text-xs text-emerald-700 truncate max-w-md font-mono mt-0.5">{selectedDoc.downloadUrl}</p>
+
+                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end flex-shrink-0">
+                          {originalFile ? (
+                            <a
+                              href={originalFile.url}
+                              download={originalFile.name}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="w-full sm:w-auto px-5 py-2.5 bg-[#003399] hover:bg-[#002266] text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all cursor-pointer"
+                            >
+                              <Download size={16} />
+                              <span>ดาวน์โหลดเอกสารเต็ม ({isPdf ? 'PDF' : ext})</span>
+                              {originalFile.isExternal && <ExternalLink size={14} />}
+                            </a>
+                          ) : (
+                            <button
+                              onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
+                              className="w-full sm:w-auto px-5 py-2.5 bg-[#003399] hover:bg-[#002266] text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all cursor-pointer"
+                            >
+                              <Download size={16} />
+                              <span>ดาวน์โหลดเอกสารฉบับเต็ม (.doc)</span>
+                            </button>
+                          )}
                         </div>
                       </div>
-                      <a
-                        href={selectedDoc.downloadUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all flex-shrink-0"
-                      >
-                        <Download size={14} />
-                        <span>เปิดดาวน์โหลด</span>
-                        <ExternalLink size={12} />
-                      </a>
-                    </div>
-                  ) : (
-                    <div className="mb-6 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
-                      <div className="flex items-center gap-2">
-                        <Download size={15} className="text-emerald-600" />
-                        <span className="font-bold">ดาวน์โหลดเอกสารชุดนี้:</span>
-                        <span className="text-gray-500">สามารถบันทึกเก็บไว้อ่านหรือใช้อ้างอิงได้</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
-                          className="px-3 py-1.5 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-                        >
-                          <Download size={13} />
-                          <span>ดาวน์โหลดไฟล์ .txt</span>
-                        </button>
-                        <button
-                          onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
-                          className="px-3 py-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-                        >
-                          <FileText size={13} />
-                          <span>ดาวน์โหลด Word (.doc)</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                   
                   {selectedDoc.content && /<\/?[a-z][\s\S]*>/i.test(selectedDoc.content) ? (
                     <div 

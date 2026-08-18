@@ -779,7 +779,7 @@ app.get('/api/gcs/objects', async (req, res) => {
   }
 });
 
-// GCS Explorer - Get single object content (for importing)
+// GCS Explorer - Get single object content (for importing / downloading original file)
 app.get('/api/gcs/objects/:name', async (req, res) => {
   try {
     const name = req.params.name;
@@ -794,14 +794,53 @@ app.get('/api/gcs/objects/:name', async (req, res) => {
       throw new Error(`Failed to get GCS object content: ${response.statusText}`);
     }
 
-    const contentType = response.headers.get('content-type');
+    const contentType = response.headers.get('content-type') || 'application/octet-stream';
     const buffer = await response.arrayBuffer();
+    const fileName = name.split('/').pop() || name;
 
-    res.set('Content-Type', contentType || 'application/octet-stream');
+    res.set('Content-Type', contentType);
+    res.set('Content-Disposition', `attachment; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     res.send(Buffer.from(buffer));
   } catch (error) {
     console.error('[GCS API] Error getting GCS object:', error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+// GCS Upload - Upload raw binary / base64 file to GCS
+app.post('/api/gcs/upload', async (req, res) => {
+  try {
+    const { fileName, fileData, contentType } = req.body;
+    if (!fileName || !fileData) {
+      return res.status(400).json({ error: 'fileName and fileData are required' });
+    }
+    const accessToken = await getAccessToken(res);
+    if (!accessToken) return;
+
+    const buffer = Buffer.from(fileData, 'base64');
+    const uploadRes = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent(fileName)}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': contentType || 'application/octet-stream'
+      },
+      body: buffer
+    });
+
+    if (!uploadRes.ok) {
+      const err = await uploadRes.text();
+      console.error('[GCS API] GCS raw upload failed:', uploadRes.status, err);
+      throw new Error(`Upload failed: ${uploadRes.statusText}`);
+    }
+
+    res.json({
+      success: true,
+      fileName: fileName,
+      downloadUrl: `/api/gcs/objects/${encodeURIComponent(fileName)}?download=1`
+    });
+  } catch (e) {
+    console.error('[GCS API] Error uploading file:', e);
+    res.status(500).json({ error: e.message });
   }
 });
 
