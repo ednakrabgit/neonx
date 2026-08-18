@@ -46,6 +46,8 @@ export interface DocItem {
   date: string;
   youtubeUrl?: string;
   videoUrl?: string;
+  downloadUrl?: string;
+  fileName?: string;
 }
 
 export interface ChatMessage {

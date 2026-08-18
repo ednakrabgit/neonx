@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Settings, Save, Download, MessageSquare, Trash2, User, Bot, AlertTriangle, Archive, ToggleLeft, ToggleRight, Paperclip, Send, Image as ImageIcon, FileText, X, Eye, ShieldAlert, CheckCircle, ArrowDown, ArrowUp } from 'lucide-react';
+import { Settings, Save, Download, MessageSquare, Trash2, User, Bot, AlertTriangle, Archive, ToggleLeft, ToggleRight, Paperclip, Send, Image as ImageIcon, FileText, X, Eye, ShieldAlert, CheckCircle, ArrowDown, ArrowUp, MessageCircle, Copy, Check, ExternalLink, Key, HelpCircle, RefreshCw, Sparkles } from 'lucide-react';
 import { StorageService } from '../services/storageService.ts';
 import { ChatSession, ChatMessage, Attachment } from '../types.ts';
 
@@ -49,6 +49,26 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const [chatHistory, setChatHistory] = useState<ChatSession[]>([]);
   const [geminiApiKey, setGeminiApiKey] = useState('');
 
+  // LINE Official Account States
+  const [showLineModal, setShowLineModal] = useState(false);
+  const [lineSecret, setLineSecret] = useState('');
+  const [lineAccessToken, setLineAccessToken] = useState('');
+  const [lineAutoGreeting, setLineAutoGreeting] = useState(true);
+  const [lineGreetingMsg, setLineGreetingMsg] = useState('');
+  const [lineStatus, setLineStatus] = useState<{
+    hasSecret: boolean;
+    hasAccessToken: boolean;
+    channelSecretMasked: string;
+    channelAccessTokenMasked: string;
+    autoReplyGreeting: boolean;
+    greetingMessage: string;
+  } | null>(null);
+  const [lineSaveMsg, setLineSaveMsg] = useState('');
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [lineTestQuestion, setLineTestQuestion] = useState('');
+  const [lineTestAnswer, setLineTestAnswer] = useState('');
+  const [lineTesting, setLineTesting] = useState(false);
+
   // Admin Takeover & Input States
   const [adminInput, setAdminInput] = useState('');
   const [attachedFile, setAttachedFile] = useState<Attachment | null>(null);
@@ -61,10 +81,25 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
   const forceScrollRef = useRef(true);
 
+  const fetchLineSettings = async () => {
+    try {
+      const res = await fetch('/api/line/settings');
+      if (res.ok) {
+        const data = await res.json();
+        setLineStatus(data);
+        setLineAutoGreeting(data.autoReplyGreeting);
+        setLineGreetingMsg(data.greetingMessage || '');
+      }
+    } catch (e) {
+      console.warn('Could not fetch LINE settings:', e);
+    }
+  };
+
   useEffect(() => {
     const loadData = async () => {
       const sessions = await StorageService.getChatSessions();
       setChatHistory(sessions);
+      fetchLineSettings();
     };
     loadData();
 
@@ -164,6 +199,62 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
     localStorage.setItem('gDriveApiKey', geminiApiKey);
     setMsg('บันทึก API Key สำเร็จ');
     setTimeout(() => setMsg(''), 3000);
+  };
+
+  const handleSaveLineSettings = async () => {
+    try {
+      const res = await fetch('/api/line/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelSecret: lineSecret || undefined,
+          channelAccessToken: lineAccessToken || undefined,
+          autoReplyGreeting: lineAutoGreeting,
+          greetingMessage: lineGreetingMsg
+        })
+      });
+      if (res.ok) {
+        setLineSaveMsg('✅ บันทึกการตั้งค่า LINE OA สำเร็จ');
+        setLineSecret('');
+        setLineAccessToken('');
+        fetchLineSettings();
+        setTimeout(() => setLineSaveMsg(''), 3500);
+      } else {
+        setLineSaveMsg('❌ เกิดข้อผิดพลาดในการบันทึก');
+      }
+    } catch (e: any) {
+      setLineSaveMsg('❌ ' + e.message);
+    }
+  };
+
+  const handleCopyWebhook = () => {
+    const webhookUrl = `${window.location.origin}/api/line/webhook`;
+    navigator.clipboard.writeText(webhookUrl);
+    setCopiedWebhook(true);
+    setTimeout(() => setCopiedWebhook(false), 2500);
+  };
+
+  const handleTestLineAi = async () => {
+    if (!lineTestQuestion.trim()) return;
+    setLineTesting(true);
+    setLineTestAnswer('');
+    try {
+      const res = await fetch('/api/line/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: lineTestQuestion.trim() })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLineTestAnswer(data.answer || 'ไม่พบคำตอบ');
+      } else {
+        setLineTestAnswer('❌ ไม่สามารถประมวลผลคำตอบได้');
+      }
+    } catch (e: any) {
+      setLineTestAnswer('❌ เกิดข้อผิดพลาด: ' + e.message);
+    } finally {
+      setLineTesting(false);
+    }
   };
 
   const confirmDeleteChat = async () => {
@@ -445,6 +536,33 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
               )}
             </div>
           </div>
+        </div>
+
+        {/* LINE OFFICIAL ACCOUNT BOT CARD */}
+        <div className="p-5 border-b border-gray-100 bg-emerald-50/50">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
+              <MessageCircle size={18} className="text-emerald-600" />
+              <span>LINE Official Account</span>
+            </div>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+              lineStatus?.hasAccessToken && lineStatus?.hasSecret
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                : 'bg-amber-100 text-amber-800 border border-amber-300'
+            }`}>
+              {lineStatus?.hasAccessToken && lineStatus?.hasSecret ? '🟢 เชื่อมต่อแล้ว' : '🟡 รอตั้งค่า'}
+            </span>
+          </div>
+          <p className="text-xs text-gray-600 mb-3 leading-relaxed">
+            เชื่อมต่อ AI เพื่อตอบคำถามอัตโนมัติ 24 ชม. ผ่าน LINE OA ด้วยคลังเอกสาร & FAQ
+          </p>
+          <button
+            onClick={() => setShowLineModal(true)}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+          >
+            <Settings size={14} />
+            <span>ตั้งค่า & ดู Webhook URL</span>
+          </button>
         </div>
 
         {/* SETTINGS BLOCKS */}
@@ -757,6 +875,209 @@ export default function AdminSettings({ currentPassword, onPasswordChange }: Adm
                 className="px-4 py-2 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors"
               >
                 ลบข้อมูล
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* LINE Official Account Settings Modal */}
+      {showLineModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl border border-gray-200 overflow-hidden flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-[#06C755] text-white flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <MessageCircle size={22} className="text-white" />
+                <div>
+                  <h3 className="font-bold text-base leading-tight">ตั้งค่าการเชื่อมต่อ LINE Official Account</h3>
+                  <p className="text-xs text-emerald-100">ตอบคำถามตัวแทน/นายหน้าผ่าน LINE OA ด้วย AI อัตโนมัติ 24 ชม.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowLineModal(false)}
+                className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="p-6 overflow-y-auto space-y-6 flex-1 text-gray-800 text-sm">
+              {/* Status Alert */}
+              <div className={`p-4 rounded-xl border flex items-start gap-3 ${
+                lineStatus?.hasAccessToken && lineStatus?.hasSecret
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}>
+                <CheckCircle size={20} className={lineStatus?.hasAccessToken && lineStatus?.hasSecret ? 'text-emerald-600 flex-shrink-0 mt-0.5' : 'text-amber-600 flex-shrink-0 mt-0.5'} />
+                <div className="text-xs leading-relaxed">
+                  <span className="font-bold block text-sm mb-0.5">
+                    {lineStatus?.hasAccessToken && lineStatus?.hasSecret ? 'ระบบเชื่อมต่อ LINE OA พร้อมใช้งานแล้ว' : 'ยังไม่ได้ระบุ Channel Secret หรือ Channel Access Token'}
+                  </span>
+                  {lineStatus?.hasAccessToken && lineStatus?.hasSecret
+                    ? 'เมื่อมีผู้ใช้ทักแชทเข้ามาใน LINE OA ระบบจะดึงข้อมูลจากคลังเอกสารและ FAQ มาตอบให้อัตโนมัติทันที'
+                    : 'กรุณานำ Channel Secret และ Channel Access Token จาก LINE Developers Console มากรอกด้านล่างเพื่อเปิดใช้งาน'}
+                </div>
+              </div>
+
+              {/* Step 1: Webhook URL */}
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-xs text-slate-700 uppercase tracking-wider">
+                    📌 ขั้นตอนที่ 1: Webhook URL (นำไปใส่ใน LINE Developers Console)
+                  </span>
+                  <a
+                    href="https://developers.line.biz/console/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1"
+                  >
+                    <span>ไปที่ LINE Developers</span>
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={`${window.location.origin}/api/line/webhook`}
+                    className="flex-1 bg-white px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs text-slate-800 select-all"
+                  />
+                  <button
+                    onClick={handleCopyWebhook}
+                    className="bg-[#003399] hover:bg-[#002266] text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
+                  >
+                    {copiedWebhook ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedWebhook ? 'คัดลอกแล้ว!' : 'คัดลอก'}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-gray-500">
+                  * ในเมนู <b>Messaging API</b> &gt; <b>Webhook URL</b> ให้วางลิงก์นี้ แล้วกด <b>Update</b> และเปิดสวิตช์ <b>Use Webhook</b> เป็น <b>On</b>
+                </p>
+              </div>
+
+              {/* Step 2: Credentials */}
+              <div className="space-y-4">
+                <div className="font-bold text-xs text-slate-700 uppercase tracking-wider">
+                  🔑 ขั้นตอนที่ 2: กรอกกุญแจเชื่อมต่อ (Channel Credentials)
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="text-xs font-semibold text-gray-700">Channel Secret</label>
+                    {lineStatus?.channelSecretMasked && (
+                      <span className="text-[11px] text-gray-400 font-mono">ปัจจุบัน: {lineStatus.channelSecretMasked}</span>
+                    )}
+                  </div>
+                  <input
+                    type="password"
+                    value={lineSecret}
+                    onChange={(e) => setLineSecret(e.target.value)}
+                    placeholder={lineStatus?.hasSecret ? 'กรอกค่าใหม่หากต้องการเปลี่ยนแปลง...' : 'กรอก Channel Secret จาก Basic Settings...'}
+                    className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                  <p className="text-[11px] text-gray-400 mt-1">หาได้จากแท็บ <b>Basic settings</b> ใน LINE Developers Console</p>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="text-xs font-semibold text-gray-700">Channel Access Token (Long-Lived)</label>
+                    {lineStatus?.channelAccessTokenMasked && (
+                      <span className="text-[11px] text-gray-400 font-mono">ปัจจุบัน: {lineStatus.channelAccessTokenMasked}</span>
+                    )}
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={lineAccessToken}
+                    onChange={(e) => setLineAccessToken(e.target.value)}
+                    placeholder={lineStatus?.hasAccessToken ? 'กรอก Token ใหม่หากต้องการเปลี่ยนแปลง...' : 'กรอก Channel Access Token จากแท็บ Messaging API...'}
+                    className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                  <p className="text-[11px] text-gray-400 mt-1">หาได้จากแท็บ <b>Messaging API</b> &gt; หัวข้อ <b>Channel access token (long-lived)</b> (กดปุ่ม Issue)</p>
+                </div>
+
+                {/* Auto Greeting */}
+                <div className="pt-3 border-t border-gray-100 space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={lineAutoGreeting}
+                      onChange={(e) => setLineAutoGreeting(e.target.checked)}
+                      className="w-4 h-4 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer"
+                    />
+                    <span className="text-xs font-semibold text-gray-800">ส่งข้อความต้อนรับอัตโนมัติเมื่อผู้ใช้เพิ่มเพื่อน (Auto Greeting on Follow)</span>
+                  </label>
+
+                  {lineAutoGreeting && (
+                    <textarea
+                      rows={2}
+                      value={lineGreetingMsg}
+                      onChange={(e) => setLineGreetingMsg(e.target.value)}
+                      placeholder="ข้อความทักทายเมื่อมีคนเพิ่มเพื่อน..."
+                      className="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    />
+                  )}
+                </div>
+
+                {/* Save Button */}
+                <div className="flex items-center justify-between pt-2">
+                  {lineSaveMsg ? (
+                    <span className="text-xs font-semibold text-emerald-600">{lineSaveMsg}</span>
+                  ) : (
+                    <span className="text-[11px] text-gray-400">* ข้อมูลจะถูกจัดเก็บอย่างปลอดภัยบน Cloud Storage</span>
+                  )}
+                  <button
+                    onClick={handleSaveLineSettings}
+                    className="bg-[#06C755] hover:bg-[#05a847] text-white px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  >
+                    <Save size={14} />
+                    <span>บันทึกการตั้งค่า LINE OA</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Step 3: Test Sandbox */}
+              <div className="bg-gradient-to-br from-slate-50 to-blue-50/50 p-4 rounded-xl border border-blue-100 space-y-3">
+                <div className="flex items-center gap-2 text-[#003399] font-bold text-xs">
+                  <Sparkles size={16} />
+                  <span>ทดสอบการตอบคำถามของ AI บน LINE (Live Sandbox)</span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={lineTestQuestion}
+                    onChange={(e) => setLineTestQuestion(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleTestLineAi()}
+                    placeholder="พิมพ์คำถามทดสอบ เช่น ใบอนุญาตหมดอายุ 2 ปี ต้องทำอย่างไร..."
+                    className="flex-1 px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    onClick={handleTestLineAi}
+                    disabled={lineTesting || !lineTestQuestion.trim()}
+                    className="bg-[#003399] hover:bg-[#002266] text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-50 transition-all cursor-pointer"
+                  >
+                    {lineTesting ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                    <span>{lineTesting ? 'กำลังประมวลผล...' : 'ทดสอบ'}</span>
+                  </button>
+                </div>
+
+                {lineTestAnswer && (
+                  <div className="p-3 bg-white rounded-lg border border-blue-200 text-xs leading-relaxed whitespace-pre-wrap text-gray-700 max-h-48 overflow-y-auto">
+                    <span className="font-bold text-emerald-700 block mb-1">🤖 ผลลัพธ์ที่ AI จะส่งกลับไปยัง LINE:</span>
+                    {lineTestAnswer}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3 bg-gray-50 border-t border-gray-100 flex justify-between items-center text-xs text-gray-500">
+              <span>IPTC Viriyah AI Assistant Platform</span>
+              <button
+                onClick={() => setShowLineModal(false)}
+                className="px-4 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg font-medium transition-colors"
+              >
+                ปิดหน้าต่าง
               </button>
             </div>
           </div>

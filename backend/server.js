@@ -15,11 +15,18 @@ import fs from 'fs';
 import dns from 'dns';
 import { fileURLToPath } from 'url';
 
+import crypto from 'crypto';
+
 // Force Node.js to prioritize IPv4 DNS lookups on Windows (resolves getaddrinfo ENOTFOUND for storage.googleapis.com)
 dns.setDefaultResultOrder('ipv4first');
 
 const app = express();
-app.use(express.json({limit: process?.env?.API_PAYLOAD_MAX_SIZE || "7mb"}));
+app.use(express.json({
+  limit: process?.env?.API_PAYLOAD_MAX_SIZE || "7mb",
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 
 const PORT = process?.env?.PORT || process?.env?.API_BACKEND_PORT || 5000;
 const API_BACKEND_HOST = process?.env?.API_BACKEND_HOST || "0.0.0.0";
@@ -795,6 +802,342 @@ app.get('/api/gcs/objects/:name', async (req, res) => {
   } catch (error) {
     console.error('[GCS API] Error getting GCS object:', error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+// ============================================================
+// LINE OFFICIAL ACCOUNT (LINE OA) BOT INTEGRATION
+// ============================================================
+
+let lineSettingsCache = {
+  channelSecret: process.env.LINE_CHANNEL_SECRET || '',
+  channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || '',
+  enabled: true,
+  autoReplyGreeting: true,
+  greetingMessage: 'สวัสดีค่ะ 🙏 ยินดีต้อนรับสู่ LINE Official Account ศูนย์ฝึกอบรมและพัฒนานักประกันภัย บริษัท วิริยะประกันภัย จำกัด (มหาชน)\n\nสามารถพิมพ์สอบถามข้อมูลหลักสูตรอบรม, เงื่อนไขการต่ออายุใบอนุญาตตัวแทน/นายหน้า, ชั่วโมง CPD หรือข้อสงสัยต่างๆ ได้เลยนะคะ 😊'
+};
+
+// Helper to get active LINE settings
+async function getLineSettings() {
+  try {
+    const accessToken = await getAccessToken();
+    if (accessToken) {
+      const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('line_settings.json')}?alt=media`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      if (response.ok) {
+        const gcsSettings = await response.json();
+        lineSettingsCache = { ...lineSettingsCache, ...gcsSettings };
+      }
+    }
+  } catch (err) {
+    console.warn('[LINE OA] Could not load line_settings.json from GCS, using cache/env:', err.message);
+  }
+  // Ensure fallback to env if missing
+  if (!lineSettingsCache.channelSecret && process.env.LINE_CHANNEL_SECRET) {
+    lineSettingsCache.channelSecret = process.env.LINE_CHANNEL_SECRET;
+  }
+  if (!lineSettingsCache.channelAccessToken && process.env.LINE_CHANNEL_ACCESS_TOKEN) {
+    lineSettingsCache.channelAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  }
+  return lineSettingsCache;
+}
+
+// Verify LINE Signature
+function verifyLineSignature(req, channelSecret) {
+  if (!channelSecret) return true; // If secret not yet configured, allow for testing
+  const signature = req.headers['x-line-signature'];
+  if (!signature) return false;
+
+  try {
+    const bodyBuffer = req.rawBody || Buffer.from(JSON.stringify(req.body));
+    const hash = crypto
+      .createHmac('sha256', channelSecret.trim())
+      .update(bodyBuffer)
+      .digest('base64');
+    return hash === signature;
+  } catch (e) {
+    console.error('[LINE OA] Error verifying signature:', e);
+    return false;
+  }
+}
+
+// Generate AI answer using Vertex AI with Knowledge Base context
+async function generateAiAnswerForLine(userQuestion) {
+  try {
+    const accessToken = await getAccessToken();
+    if (!accessToken) {
+      return 'ขออภัยค่ะ ระบบไม่สามารถเชื่อมต่อกับระบบ AI ได้ในขณะนี้ กรุณาลองใหม่อีกครั้งนะคะ';
+    }
+
+    // Load FAQs & Docs from GCS
+    let faqs = [];
+    let docs = [];
+    try {
+      const faqRes = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('faqs.json')}?alt=media`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      if (faqRes.ok) faqs = await faqRes.json();
+    } catch (e) {
+      console.warn('[LINE AI] Error loading faqs:', e.message);
+    }
+
+    try {
+      const docRes = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('documents.json')}?alt=media`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      if (docRes.ok) docs = await docRes.json();
+    } catch (e) {
+      console.warn('[LINE AI] Error loading documents:', e.message);
+    }
+
+    const faqContext = (faqs || []).map(f => `Q: ${f.question}\nA: ${f.answer}`).join('\n\n');
+    const docContext = (docs || []).map(d => `หัวข้อ: ${d.title}\nเนื้อหา:\n${d.content}`).join('\n\n---\n\n');
+
+    const systemInstruction = `
+บทบาทของคุณ (ROLE)
+คุณคือ "ผู้ช่วยศูนย์ฝึกอบรมและพัฒนานักประกันภัย" ของบริษัท วิริยะประกันภัย จำกัด (มหาชน)
+ทำหน้าที่ตอบคำถามให้กับตัวแทน/นายหน้าประกันภัยอย่างมืออาชีพผ่าน LINE Official Account
+คุณพูดจาสุภาพ เป็นมิตร ใช้สรรพนามแทนตัวเองว่า "ดิฉัน" ลงท้ายประโยคด้วย "ค่ะ/คะ"
+
+[ข้อกำหนดสำคัญในการตอบคำถามบน LINE (LINE RESPONSE RULES)]
+1. เมื่อผู้ใช้สอบถาม ให้ดึงข้อมูลและเนื้อหาที่เกี่ยวข้องจาก [คลังเอกสารและสื่อการอบรม] หรือ [คำถามที่พบบ่อย (FAQ)] มาตอบอย่างถูกต้อง ครบถ้วน กระชับ และเข้าใจง่าย
+2. ห้ามตอบเลี่ยง หรือตอบสั้นๆ แบบคลุมเครือ ให้สกัดข้อเท็จจริง เงื่อนไข ชั่วโมงการอบรม เกณฑ์ คปภ. และขั้นตอนปฏิบัติตามเนื้อหาเอกสารมาอธิบายอย่างชัดเจน
+3. หากคำถามเกี่ยวกับ "ใบอนุญาตหมดอายุต้องสอบใหม่ไหม" หรือการต่ออายุใบอนุญาต:
+   - อธิบายแยกแยะกรณีอย่างชัดเจน (ต่ออายุตามปกติ vs ใบอนุญาตขาดต่อจนสิ้นผลที่ต้องสอบใหม่)
+   - ระบุหลักเกณฑ์การอบรม CPD (10 ชม. / 50 ชม.) และขั้นตอนที่เกี่ยวข้องให้ครบถ้วน
+4. จัดรูปแบบข้อความให้อ่านง่าย สบายตาบนหน้าจอโทรศัพท์มือถือ โดยใช้การขึ้นบรรทัดใหม่ และหัวข้อย่อย (เช่น • หรือ -)
+5. หากมีเอกสารหรือหัวข้อที่นำมาอ้างอิง ให้ระบุที่บรรทัดสุดท้ายในรูปแบบ:
+   📄 อ้างอิง: [ชื่อเอกสาร หรือหัวข้อ FAQ]
+6. ห้ามแสดงรหัสอ้างอิงหรือวงเล็บตัวเลข เช่น [cite: 1, 2, 3] หรือ [cite: ...] ในเนื้อหาตอบเด็ดขาด
+
+[คำถามที่พบบ่อย (FAQ)]
+${faqContext}
+
+[คลังเอกสารและสื่อการอบรม]
+${docContext}
+    `;
+
+    const modelName = 'gemini-2.5-flash';
+    const apiUrl = `https://aiplatform.clients6.google.com/v1beta1/projects/${GOOGLE_CLOUD_PROJECT}/locations/${GOOGLE_CLOUD_LOCATION}/publishers/google/models/${modelName}:generateContent`;
+
+    const requestPayload = {
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: userQuestion }]
+        }
+      ],
+      systemInstruction: {
+        parts: [{ text: systemInstruction }]
+      },
+      generationConfig: {
+        temperature: 0.2,
+        topP: 0.9,
+        maxOutputTokens: 2048
+      }
+    };
+
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'X-Goog-User-Project': GOOGLE_CLOUD_PROJECT,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(requestPayload)
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error('[LINE AI] Vertex AI error:', res.status, errText);
+      return 'ขออภัยค่ะ ขณะนี้ระบบประมวลผล AI กำลังปรับปรุงชั่วคราว กรุณาสอบถามเจ้าหน้าที่ศูนย์ฝึกอบรมเพิ่มเติมนะคะ';
+    }
+
+    const data = await res.json();
+    let text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    text = text.replace(/\[cite:[^\]]*\]/gi, '').trim();
+
+    if (!text) {
+      return 'ขออภัยค่ะ ไม่พบข้อมูลที่ต้องการในคลังเอกสาร กรุณาสอบถามเจ้าหน้าที่ศูนย์ฝึกอบรมเพิ่มเติมนะคะ';
+    }
+
+    return text;
+  } catch (error) {
+    console.error('[LINE AI] Exception generating answer:', error);
+    return 'ขออภัยค่ะ เกิดข้อผิดพลาดในการประมวลผลคำถาม กรุณาลองใหม่อีกครั้งนะคะ';
+  }
+}
+
+// Send Reply message back to LINE
+async function sendLineReply(replyToken, messages, channelAccessToken) {
+  if (!channelAccessToken) {
+    console.error('[LINE OA] Cannot send reply: LINE_CHANNEL_ACCESS_TOKEN is missing');
+    return false;
+  }
+
+  const payload = {
+    replyToken: replyToken,
+    messages: Array.isArray(messages) ? messages : [{ type: 'text', text: messages }]
+  };
+
+  try {
+    const res = await fetch('https://api.line.me/v2/bot/message/reply', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${channelAccessToken.trim()}`
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      console.error('[LINE OA] Reply failed:', res.status, err);
+      return false;
+    }
+
+    console.log('[LINE OA] Reply sent successfully to token:', replyToken.substring(0, 10) + '...');
+    return true;
+  } catch (error) {
+    console.error('[LINE OA] Exception sending reply:', error);
+    return false;
+  }
+}
+
+// GET LINE Status & Settings
+app.get('/api/line/settings', async (req, res) => {
+  try {
+    const settings = await getLineSettings();
+    // Mask sensitive tokens for display
+    const maskedSecret = settings.channelSecret 
+      ? (settings.channelSecret.length > 8 ? settings.channelSecret.substring(0, 4) + '••••••••' + settings.channelSecret.slice(-4) : '••••••••')
+      : '';
+    const maskedToken = settings.channelAccessToken
+      ? (settings.channelAccessToken.length > 12 ? settings.channelAccessToken.substring(0, 6) + '••••••••' + settings.channelAccessToken.slice(-6) : '••••••••')
+      : '';
+
+    res.json({
+      enabled: settings.enabled !== false,
+      hasSecret: !!settings.channelSecret,
+      hasAccessToken: !!settings.channelAccessToken,
+      channelSecretMasked: maskedSecret,
+      channelAccessTokenMasked: maskedToken,
+      autoReplyGreeting: settings.autoReplyGreeting !== false,
+      greetingMessage: settings.greetingMessage || ''
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST Save LINE Settings
+app.post('/api/line/settings', async (req, res) => {
+  try {
+    const { channelSecret, channelAccessToken, enabled, autoReplyGreeting, greetingMessage } = req.body;
+    const current = await getLineSettings();
+
+    const updated = {
+      channelSecret: (channelSecret && !channelSecret.includes('••••')) ? channelSecret.trim() : current.channelSecret,
+      channelAccessToken: (channelAccessToken && !channelAccessToken.includes('••••')) ? channelAccessToken.trim() : current.channelAccessToken,
+      enabled: enabled !== undefined ? enabled : current.enabled,
+      autoReplyGreeting: autoReplyGreeting !== undefined ? autoReplyGreeting : current.autoReplyGreeting,
+      greetingMessage: greetingMessage !== undefined ? greetingMessage : current.greetingMessage
+    };
+
+    lineSettingsCache = updated;
+
+    // Save to GCS
+    const accessToken = await getAccessToken(res);
+    if (accessToken) {
+      await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('line_settings.json')}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(updated)
+      });
+    }
+
+    res.json({ success: true, message: 'LINE settings updated successfully' });
+  } catch (e) {
+    console.error('[LINE OA] Error saving settings:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST Test LINE AI Answering from Admin Panel
+app.post('/api/line/test', async (req, res) => {
+  const { question } = req.body;
+  if (!question) {
+    return res.status(400).json({ error: 'Question is required' });
+  }
+  try {
+    const answer = await generateAiAnswerForLine(question);
+    res.json({ question, answer });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// LINE Webhook Health Check / Info
+app.get('/api/line/webhook', (req, res) => {
+  res.status(200).send('LINE Official Account Webhook Endpoint is active! Please configure this URL in LINE Developers Console with HTTP POST.');
+});
+
+// LINE Webhook Handler (Main Receiver)
+app.post('/api/line/webhook', async (req, res) => {
+  // Always respond 200 OK to LINE immediately to prevent webhook timeout
+  res.status(200).send('OK');
+
+  try {
+    const settings = await getLineSettings();
+
+    // Verify signature if secret is available
+    if (settings.channelSecret) {
+      const isValid = verifyLineSignature(req, settings.channelSecret);
+      if (!isValid) {
+        console.warn('[LINE OA] Invalid webhook signature. Check your Channel Secret.');
+        return;
+      }
+    }
+
+    const events = req.body?.events || [];
+    if (!events.length) {
+      console.log('[LINE OA] Webhook verification / empty events received.');
+      return;
+    }
+
+    console.log(`[LINE OA] Received ${events.length} event(s) from LINE.`);
+
+    for (const event of events) {
+      const replyToken = event.replyToken;
+      if (!replyToken) continue;
+
+      // 1. Follow event (User adds LINE OA as friend)
+      if (event.type === 'follow') {
+        if (settings.autoReplyGreeting !== false) {
+          const greeting = settings.greetingMessage || 'สวัสดีค่ะ 🙏 ยินดีต้อนรับสู่ LINE Official Account ศูนย์ฝึกอบรมและพัฒนานักประกันภัย บริษัท วิริยะประกันภัย จำกัด (มหาชน)';
+          await sendLineReply(replyToken, [{ type: 'text', text: greeting }], settings.channelAccessToken);
+        }
+        continue;
+      }
+
+      // 2. Message event (Text question)
+      if (event.type === 'message' && event.message?.type === 'text') {
+        const userText = event.message.text.trim();
+        console.log(`[LINE OA] User asked: "${userText}"`);
+
+        // Generate AI Answer using Knowledge Base + Gemini
+        const aiAnswer = await generateAiAnswerForLine(userText);
+
+        // Send reply back to LINE user
+        await sendLineReply(replyToken, [{ type: 'text', text: aiAnswer }], settings.channelAccessToken);
+      }
+    }
+  } catch (error) {
+    console.error('[LINE OA] Webhook processing exception:', error);
   }
 });
 

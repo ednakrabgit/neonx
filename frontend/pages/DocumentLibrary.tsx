@@ -4,7 +4,8 @@ import {
   Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle2, X, Sparkles,
   Loader2, PlaySquare, Film, Database, Cloud, FolderOpen,
   Code, Eye, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  List, ListOrdered, Eraser, Subscript, Superscript, ChevronLeft
+  List, ListOrdered, Eraser, Subscript, Superscript, ChevronLeft,
+  Download, ExternalLink, FileDown
 } from 'lucide-react';
 import { DocItem } from '../types.ts';
 import { StorageService } from '../services/storageService.ts';
@@ -1297,12 +1298,77 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
   }, [initialSearch, documents]);
 
   // Form State
-  const initialFormState = { title: '', category: 'เอกสารประกอบการอบรม', content: '', tags: '', youtubeUrl: '', videoUrl: '' };
+  const initialFormState = { title: '', category: 'เอกสารประกอบการอบรม', content: '', tags: '', youtubeUrl: '', videoUrl: '', downloadUrl: '', fileName: '' };
   const [formData, setFormData] = useState(initialFormState);
 
   // --- Logic ---
 
   const categories = ['ดูทั้งหมด', 'ข้อมูล คปภ', 'กฎระเบียบและวิธีการปฏิบัติของศูนย์ฝึกฯ', 'เอกสารประกอบการอบรม', 'อื่นๆ'];
+
+  const handleDownloadDocument = (doc: DocItem, format: 'txt' | 'doc' | 'print' = 'txt') => {
+    if (!doc) return;
+
+    if (format === 'print') {
+      window.print();
+      return;
+    }
+
+    const cleanTitle = (doc.title || 'เอกสาร').replace(/[/\\?%*:|"<>]/g, '-').trim();
+
+    if (format === 'doc') {
+      // Export as Word (.doc)
+      const htmlContent = `
+        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+        <head>
+          <meta charset='utf-8'>
+          <title>${doc.title}</title>
+          <style>
+            body { font-family: 'Sarabun', 'TH Sarabun PSK', Tahoma, sans-serif; font-size: 14pt; line-height: 1.6; }
+            h1 { font-size: 20pt; color: #003399; margin-bottom: 8px; }
+            .meta { color: #555; font-size: 11pt; margin-bottom: 20px; border-bottom: 1px solid #ccc; padding-bottom: 10px; }
+            .content { margin-top: 20px; line-height: 1.8; }
+          </style>
+        </head>
+        <body>
+          <h1>${doc.title}</h1>
+          <div class="meta">
+            <p><b>หมวดหมู่:</b> ${doc.category} | <b>นำเข้าเมื่อ:</b> ${doc.date} | <b>แหล่งที่มา:</b> ${doc.source || 'IPTC'}</p>
+            ${doc.tags ? `<p><b>แท็ก:</b> ${doc.tags}</p>` : ''}
+          </div>
+          <div class="content">
+            ${doc.content && /<\/?[a-z][\s\S]*>/i.test(doc.content) ? doc.content : `<pre style="white-space: pre-wrap; font-family: inherit;">${doc.content || 'ไม่มีเนื้อหา'}</pre>`}
+          </div>
+        </body>
+        </html>
+      `;
+      const blob = new Blob(['\uFEFF' + htmlContent], { type: 'application/msword;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${cleanTitle}.doc`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`ดาวน์โหลดไฟล์ Word (.doc) เรียบร้อย`, 'success');
+      return;
+    }
+
+    // Default TXT export
+    const cleanContent = doc.content ? doc.content.replace(/<br\s*[\/]?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]+>/g, '') : '';
+    const fileText = `หัวข้อ: ${doc.title}\nหมวดหมู่: ${doc.category}\nวันที่นำเข้า: ${doc.date}\nแหล่งที่มา: ${doc.source || 'IPTC'}\n${doc.tags ? `แท็ก: ${doc.tags}\n` : ''}\n==================================================\nเนื้อหาเอกสาร\n==================================================\n\n${cleanContent}\n\n--------------------------------------------------\nศูนย์ฝึกอบรมและพัฒนานักประกันภัย บริษัท วิริยะประกันภัย จำกัด (มหาชน)\n`;
+
+    const blob = new Blob(['\uFEFF' + fileText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${cleanTitle}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`ดาวน์โหลดไฟล์ข้อความ (.txt) เรียบร้อย`, 'success');
+  };
 
   const filteredDocs = documents.filter(doc => {
     if (!searchTerm.trim()) {
@@ -1360,7 +1426,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
         content: doc.content,
         tags: doc.tags,
         youtubeUrl: doc.youtubeUrl || '',
-        videoUrl: doc.videoUrl || ''
+        videoUrl: doc.videoUrl || '',
+        downloadUrl: doc.downloadUrl || '',
+        fileName: doc.fileName || ''
       });
       setIsEditing(true);
     }
@@ -3259,7 +3327,48 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                 <FileText size={18} />
                 รายละเอียดเอกสาร
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
+                {/* Download Button */}
+                {!isEditing && (
+                  <div className="relative group">
+                    <button 
+                      onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
+                      className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                      title="ดาวน์โหลดเอกสารนี้ลงเครื่อง"
+                    >
+                      <Download size={14} />
+                      <span>ดาวน์โหลด</span>
+                    </button>
+                    <div className="absolute right-0 top-full mt-1 hidden group-hover:flex flex-col bg-white border border-gray-200 rounded-xl shadow-lg py-1.5 w-44 z-20 text-xs">
+                      <button
+                        onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
+                        className="px-3 py-2 text-left hover:bg-emerald-50 text-gray-700 hover:text-emerald-700 flex items-center gap-2 font-medium"
+                      >
+                        <FileText size={14} className="text-emerald-600" />
+                        <span>ไฟล์ข้อความ (.txt)</span>
+                      </button>
+                      <button
+                        onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
+                        className="px-3 py-2 text-left hover:bg-blue-50 text-gray-700 hover:text-blue-700 flex items-center gap-2 font-medium"
+                      >
+                        <File size={14} className="text-blue-600" />
+                        <span>ไฟล์ Word (.doc)</span>
+                      </button>
+                      {selectedDoc.downloadUrl && (
+                        <a
+                          href={selectedDoc.downloadUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-2 text-left hover:bg-orange-50 text-gray-700 hover:text-orange-700 flex items-center gap-2 font-medium border-t border-gray-100"
+                        >
+                          <ExternalLink size={14} className="text-orange-600" />
+                          <span>ลิงก์ไฟล์ต้นฉบับ ↗</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {isAdmin && (
                   <>
                     {!isEditing ? (
@@ -3348,17 +3457,97 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" 
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">ลิงก์ดาวน์โหลดเอกสารแนบ / URL ไฟล์ต้นฉบับ (PDF, DOCX, Google Drive, ฯลฯ)</label>
+                    <input 
+                      type="text" 
+                      value={formData.downloadUrl || ''}
+                      onChange={e => setFormData({...formData, downloadUrl: e.target.value})}
+                      placeholder="เช่น https://storage.googleapis.com/... หรือ https://drive.google.com/..."
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-xs" 
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="max-w-3xl mx-auto">
                   <div className="mb-6">
                     <h2 className="text-2xl font-bold text-gray-800 mb-2">{selectedDoc.title}</h2>
-                    <div className="flex items-center gap-4 text-sm text-gray-500">
+                    <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500">
                       <span className="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-md font-medium">{selectedDoc.category}</span>
                       <span>นำเข้าเมื่อ: {selectedDoc.date}</span>
                       <span className="uppercase bg-gray-100 px-2 py-0.5 rounded text-xs">Source: {selectedDoc.source}</span>
+
+                      {/* Download Buttons in metadata bar */}
+                      <div className="flex items-center gap-2 ml-auto">
+                        <button
+                          onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors border border-slate-200 cursor-pointer"
+                          title="ดาวน์โหลดเนื้อหาเป็นไฟล์ .txt"
+                        >
+                          <Download size={12} className="text-emerald-600" />
+                          <span>ดาวน์โหลด .txt</span>
+                        </button>
+                        <button
+                          onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors border border-slate-200 cursor-pointer"
+                          title="ดาวน์โหลดเนื้อหาเป็นไฟล์ Word .doc"
+                        >
+                          <FileText size={12} className="text-blue-600" />
+                          <span>ดาวน์โหลด Word</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
+
+                  {/* Prominent Download Banner Card */}
+                  {selectedDoc.downloadUrl ? (
+                    <div className="mb-6 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-4 shadow-sm">
+                      <div className="flex items-center gap-3 overflow-hidden">
+                        <div className="w-10 h-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                          <Download size={20} />
+                        </div>
+                        <div className="overflow-hidden">
+                          <div className="font-bold text-emerald-950 text-sm">ลิงก์ดาวน์โหลดเอกสารต้นฉบับ</div>
+                          <p className="text-xs text-emerald-700 truncate max-w-md font-mono mt-0.5">{selectedDoc.downloadUrl}</p>
+                        </div>
+                      </div>
+                      <a
+                        href={selectedDoc.downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all flex-shrink-0"
+                      >
+                        <Download size={14} />
+                        <span>เปิดดาวน์โหลด</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="mb-6 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
+                      <div className="flex items-center gap-2">
+                        <Download size={15} className="text-emerald-600" />
+                        <span className="font-bold">ดาวน์โหลดเอกสารชุดนี้:</span>
+                        <span className="text-gray-500">สามารถบันทึกเก็บไว้อ่านหรือใช้อ้างอิงได้</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleDownloadDocument(selectedDoc, 'txt')}
+                          className="px-3 py-1.5 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                        >
+                          <Download size={13} />
+                          <span>ดาวน์โหลดไฟล์ .txt</span>
+                        </button>
+                        <button
+                          onClick={() => handleDownloadDocument(selectedDoc, 'doc')}
+                          className="px-3 py-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                        >
+                          <FileText size={13} />
+                          <span>ดาวน์โหลด Word (.doc)</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   
                   {selectedDoc.content && /<\/?[a-z][\s\S]*>/i.test(selectedDoc.content) ? (
                     <div 
