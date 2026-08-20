@@ -1511,15 +1511,26 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
   };
 
   const handleSave = async () => {
-    if (!formData.title && (activeUploadTab !== 'local' || selectedFiles.length <= 1)) {
-      showToast('กรุณาระบุชื่อเอกสาร', 'error');
-      return;
+    let docTitle = (formData.title || '').trim();
+    
+    // Auto-detect title if not explicitly typed
+    if (!docTitle) {
+      if (selectedFiles.length === 1) {
+        docTitle = selectedFiles[0].name.replace(/\.[^/.]+$/, "");
+      } else if (formData.content) {
+        const textOnly = formData.content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        docTitle = textOnly.slice(0, 50).trim() || 'เอกสารความรู้ใหม่';
+      } else if (activeUploadTab !== 'local' || selectedFiles.length === 0) {
+        showToast('กรุณาระบุชื่อเอกสาร / หัวข้อความรู้', 'error');
+        return;
+      }
     }
 
     setIsUploadingToGCS(true);
 
     try {
       if (activeUploadTab === 'local' && selectedFiles.length > 1) {
+
         let updatedDocs = [...documents];
         
         for (let i = 0; i < selectedFiles.length; i++) {
@@ -1572,13 +1583,14 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
       if (isEditing && selectedDocId) {
         // Update
         updatedDocs = documents.map(d => 
-          d.id === selectedDocId ? { ...d, ...formData, downloadUrl: rawDownloadUrl || d.downloadUrl, fileName: rawFileName || d.fileName } : d
+          d.id === selectedDocId ? { ...d, ...formData, title: docTitle || d.title, downloadUrl: rawDownloadUrl || d.downloadUrl, fileName: rawFileName || d.fileName } : d
         );
       } else {
         // Create
         const newDoc: DocItem = {
           id: Date.now().toString(),
           ...formData,
+          title: docTitle || 'เอกสารความรู้ใหม่',
           downloadUrl: rawDownloadUrl || undefined,
           fileName: rawFileName || undefined,
           source: activeUploadTab,
@@ -1586,6 +1598,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
         };
         updatedDocs = [newDoc, ...updatedDocs];
       }
+
 
       // Save to GCS & localStorage
       await StorageService.saveDocuments(updatedDocs);
@@ -2266,8 +2279,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                       className="px-6 py-2 bg-[#003399] text-white rounded-lg text-sm font-medium hover:bg-blue-800 disabled:opacity-50 flex items-center gap-2"
                     >
                       {isUploadingToGCS && <Loader2 size={16} className="animate-spin" />}
-                      {isUploadingToGCS ? 'กำลังบันทึกลง GCS...' : 'ยืนยันเพื่อบันทึกแฟ้มดิบ'}
+                      {isUploadingToGCS ? 'กำลังบันทึกลง GCS...' : 'บันทึกข้อมูลเอกสาร'}
                     </button>
+
                   </div>
                 </div>
               )}

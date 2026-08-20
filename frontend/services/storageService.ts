@@ -137,7 +137,11 @@ export const StorageService = {
 
   async saveDocuments(docs: DocItem[]): Promise<void> {
     // Always persist to localStorage immediately
-    localStorage.setItem('gcs_mock_documents', JSON.stringify(docs));
+    try {
+      localStorage.setItem('gcs_mock_documents', JSON.stringify(docs));
+    } catch (err) {
+      console.warn('[StorageService] LocalStorage quota or storage error:', err);
+    }
     
     try {
       console.log(`[GCS] Real save of documents.json to gs://${GCS_BUCKET_NAME}/...`);
@@ -172,28 +176,32 @@ export const StorageService = {
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data) && data.length > 0) {
-          localStorage.setItem('gcs_mock_faqs', JSON.stringify(data));
+          try {
+            localStorage.setItem('gcs_mock_faqs', JSON.stringify(data));
+          } catch (e) {}
           return data;
         }
       }
     } catch (e) {
       console.warn('[StorageService] Error loading faqs from real GCS, falling back to localStorage/defaults:', e);
     }
-    const localData = localStorage.getItem('gcs_mock_faqs');
-    if (localData) {
-      try {
+    try {
+      const localData = localStorage.getItem('gcs_mock_faqs');
+      if (localData) {
         const parsed = JSON.parse(localData);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed;
         }
-      } catch (err) {}
-    }
+      }
+    } catch (err) {}
     return DEFAULT_FAQS;
   },
 
   async saveFaqs(faqs: FAQItem[]): Promise<void> {
     // Always persist to localStorage immediately
-    localStorage.setItem('gcs_mock_faqs', JSON.stringify(faqs));
+    try {
+      localStorage.setItem('gcs_mock_faqs', JSON.stringify(faqs));
+    } catch (e) {}
 
     try {
       console.log(`[GCS] Real save of faqs.json to gs://${GCS_BUCKET_NAME}/...`);
@@ -215,6 +223,7 @@ export const StorageService = {
       console.warn('[StorageService] GCS save faqs fallback to localStorage:', e);
     }
   },
+
 
 
   // --- Real Chat Sessions Storage (Cross-Tab & Cross-Device Sync) ---
