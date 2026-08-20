@@ -1627,8 +1627,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
           source: activeUploadTab,
           date: new Date().toLocaleDateString('th-TH')
         };
-        updatedDocs = [newDoc, ...updatedDocs];
+        updatedDocs = [newDoc, ...documents];
       }
+
 
 
       // Save to GCS & localStorage
