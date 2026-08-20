@@ -909,12 +909,112 @@ app.post('/api/gcs/upload', async (req, res) => {
       localOnly: true
     });
   }
+// GCS Diagnostic Health Check
+app.get('/api/gcs/health', async (req, res) => {
+  const result = {
+    timestamp: new Date().toISOString(),
+    bucket: GCS_BUCKET,
+    project: GOOGLE_CLOUD_PROJECT,
+    location: GOOGLE_CLOUD_LOCATION,
+    auth: { status: 'unknown' },
+    bucketAccess: { status: 'unknown' },
+    writeTest: { status: 'unknown' },
+    overallStatus: 'unknown',
+    details: []
+  };
+
+  try {
+    // 1. Check Auth
+    let accessToken = null;
+    try {
+      accessToken = await getRawAccessToken();
+      if (accessToken) {
+        result.auth = { status: 'ok', message: 'Google Cloud Credentials loaded successfully' };
+      } else {
+        result.auth = { status: 'error', message: 'No Google Cloud Access Token available (Check ADC or IAM)' };
+        result.details.push('Application Default Credentials (ADC) or Service Account token could not be obtained.');
+      }
+    } catch (authErr) {
+      result.auth = { status: 'error', message: authErr.message };
+    }
+
+    if (!accessToken) {
+      result.overallStatus = 'unauthenticated';
+      return res.json(result);
+    }
+
+    // 2. Check Bucket Access
+    try {
+      const bucketRes = await fetchWithTimeout(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      }, 5000);
+
+      if (bucketRes.ok) {
+        const bucketData = await bucketRes.json();
+        result.bucketAccess = { 
+          status: 'ok', 
+          message: `Bucket "${GCS_BUCKET}" is reachable and exists`,
+          location: bucketData.location,
+          storageClass: bucketData.storageClass
+        };
+      } else {
+        const errText = await bucketRes.text().catch(() => '');
+        result.bucketAccess = { 
+          status: 'error', 
+          httpStatus: bucketRes.status,
+          message: `Failed to access bucket: HTTP ${bucketRes.status}`,
+          errorDetail: errText.slice(0, 300)
+        };
+        result.details.push(`Bucket access returned HTTP ${bucketRes.status}. Ensure Service Account has "Storage Object Admin" or "Storage Object Viewer" role.`);
+      }
+    } catch (bucketErr) {
+      result.bucketAccess = { status: 'error', message: bucketErr.message };
+    }
+
+    // 3. Check Write Permissions (Health Check Ping Object)
+    try {
+      const pingBody = JSON.stringify({ ping: 'ok', checkTime: new Date().toISOString() });
+      const writeRes = await fetchWithTimeout(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=health_check_ping.json`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: pingBody
+      }, 5000);
+
+      if (writeRes.ok) {
+        result.writeTest = { status: 'ok', message: 'Write permission verified successfully' };
+      } else {
+        result.writeTest = { status: 'error', httpStatus: writeRes.status, message: `Write permission test failed: HTTP ${writeRes.status}` };
+        result.details.push(`Write test returned HTTP ${writeRes.status}. Ensure Service Account has "Storage Object Creator" or "Storage Object Admin" role.`);
+      }
+    } catch (writeErr) {
+      result.writeTest = { status: 'error', message: writeErr.message };
+    }
+
+    // Determine Overall Status
+    if (result.auth.status === 'ok' && result.bucketAccess.status === 'ok' && result.writeTest.status === 'ok') {
+      result.overallStatus = 'connected_healthy';
+    } else if (result.auth.status === 'ok' && result.bucketAccess.status === 'ok') {
+      result.overallStatus = 'read_only';
+    } else {
+      result.overallStatus = 'error';
+    }
+
+    res.json(result);
+  } catch (error) {
+    result.overallStatus = 'fatal_error';
+    result.error = error.message;
+    res.status(500).json(result);
+  }
 });
 
 
 // ============================================================
 // LINE OFFICIAL ACCOUNT (LINE OA) BOT INTEGRATION
 // ============================================================
+
 
 let lineSettingsCache = {
   channelSecret: process.env.LINE_CHANNEL_SECRET || '',

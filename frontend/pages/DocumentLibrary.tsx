@@ -418,6 +418,31 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
   const [isFetchingGcsFile, setIsFetchingGcsFile] = useState<boolean>(false);
   const [selectedGcsFileNames, setSelectedGcsFileNames] = useState<string[]>([]);
   const [isBulkImporting, setIsBulkImporting] = useState<boolean>(false);
+  const [gcsHealth, setGcsHealth] = useState<any | null>(null);
+  const [isCheckingHealth, setIsCheckingHealth] = useState<boolean>(false);
+
+  const checkGcsHealth = async () => {
+    setIsCheckingHealth(true);
+    try {
+      const res = await fetch('/api/gcs/health');
+      if (res.ok) {
+        const data = await res.json();
+        setGcsHealth(data);
+        if (data.overallStatus === 'connected_healthy') {
+          showToast('การเชื่อมต่อ Google Cloud Storage (GCS) สมบูรณ์พร้อมใช้งาน', 'success');
+        } else {
+          showToast(`สถานะ GCS: ${data.overallStatus} (กดดูผลทดสอบละเอียดได้ที่แถบสถานะ)`, 'error');
+        }
+      } else {
+        showToast('ไม่สามารถส่งคำขอตรวจสอบไปยังเซิร์ฟเวอร์ได้', 'error');
+      }
+    } catch (e) {
+      showToast('เกิดข้อผิดพลาดในการตรวจสอบสถานะ GCS', 'error');
+    } finally {
+      setIsCheckingHealth(false);
+    }
+  };
+
 
   const handleToggleSelectGcsFile = (name: string) => {
     setSelectedGcsFileNames(prev => 
@@ -2289,9 +2314,9 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
               {/* GCS UPLOAD / EXPLORER */}
               {activeUploadTab === 'gcs' && (
                 <div className="space-y-6 max-w-4xl mx-auto animate-fade-in font-sans">
-                  <div className="flex items-center justify-between bg-blue-50/50 p-4 rounded-xl border border-blue-100/50">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between bg-blue-50/50 p-4 rounded-xl border border-blue-100/50 gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-blue-100 text-[#003399] rounded-xl flex items-center justify-center">
+                      <div className="w-10 h-10 bg-blue-100 text-[#003399] rounded-xl flex items-center justify-center flex-shrink-0">
                         <Cloud size={20} />
                       </div>
                       <div>
@@ -2299,15 +2324,89 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
                         <p className="text-xs text-gray-500">ถังเก็บข้อมูล (Bucket): <span className="font-mono bg-blue-100/70 px-1 py-0.5 rounded text-blue-700 font-semibold">viriyah-knowledge-base</span></p>
                       </div>
                     </div>
-                    <button 
-                      onClick={fetchGcsFiles}
-                      disabled={isLoadingGcsFiles}
-                      className="px-4 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {isLoadingGcsFiles ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                      ดึงข้อมูลล่าสุด (Sync)
-                    </button>
+                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                      <button 
+                        onClick={checkGcsHealth}
+                        disabled={isCheckingHealth}
+                        title="ทดสอบสิทธิ์การอ่าน/เขียน และการเชื่อมต่อ GCS"
+                        className="px-3.5 py-1.5 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-all"
+                      >
+                        {isCheckingHealth ? <Loader2 size={13} className="animate-spin text-indigo-600" /> : <ShieldAlert size={13} className="text-indigo-600" />}
+                        {isCheckingHealth ? 'กำลังทดสอบ GCS...' : 'ทดสอบการเชื่อมต่อ GCS'}
+                      </button>
+                      <button 
+                        onClick={fetchGcsFiles}
+                        disabled={isLoadingGcsFiles}
+                        className="px-3.5 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-all"
+                      >
+                        {isLoadingGcsFiles ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                        ดึงข้อมูลล่าสุด (Sync)
+                      </button>
+                    </div>
                   </div>
+
+                  {/* GCS Health Diagnostic Report Card */}
+                  {gcsHealth && (
+                    <div className={`p-4 rounded-xl border animate-fade-in text-xs space-y-2.5 ${
+                      gcsHealth.overallStatus === 'connected_healthy' 
+                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' 
+                        : gcsHealth.overallStatus === 'read_only'
+                        ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                        : 'bg-red-50/70 border-red-200 text-red-900'
+                    }`}>
+                      <div className="flex items-center justify-between border-b border-gray-200/50 pb-2">
+                        <div className="flex items-center gap-2 font-bold text-sm">
+                          {gcsHealth.overallStatus === 'connected_healthy' ? (
+                            <>
+                              <CheckCircle size={17} className="text-emerald-600" />
+                              <span>ผลการตรวจสอบ GCS: เชื่อมต่อสมบูรณ์ (พร้อมอ่าน/เขียน 100%)</span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangle size={17} className="text-amber-600" />
+                              <span>ผลการตรวจสอบ GCS: {gcsHealth.overallStatus}</span>
+                            </>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-gray-500 font-mono">
+                          {new Date(gcsHealth.timestamp).toLocaleTimeString('th-TH')}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-gray-200/60 shadow-sm">
+                          <span className="font-semibold block text-gray-700 mb-0.5">1. สิทธิ์การยืนยันตัวตน (Auth)</span>
+                          <span className={gcsHealth.auth?.status === 'ok' ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}>
+                            {gcsHealth.auth?.status === 'ok' ? '✅ ผ่าน (ADC Token พร้อม)' : '❌ ไม่ผ่าน (ไม่มี Token)'}
+                          </span>
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-gray-200/60 shadow-sm">
+                          <span className="font-semibold block text-gray-700 mb-0.5">2. การเข้าถึง Bucket</span>
+                          <span className={gcsHealth.bucketAccess?.status === 'ok' ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}>
+                            {gcsHealth.bucketAccess?.status === 'ok' ? `✅ พบ Bucket (${gcsHealth.bucketAccess?.location || 'OK'})` : `❌ ${gcsHealth.bucketAccess?.message || 'เข้าไม่ถึง'}`}
+                          </span>
+                        </div>
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-gray-200/60 shadow-sm">
+                          <span className="font-semibold block text-gray-700 mb-0.5">3. สิทธิ์การเขียนไฟล์ (Write)</span>
+                          <span className={gcsHealth.writeTest?.status === 'ok' ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>
+                            {gcsHealth.writeTest?.status === 'ok' ? '✅ เขียนไฟล์สำเร็จ' : '⚠️ ติดสิทธิ์การเขียน'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {gcsHealth.details && gcsHealth.details.length > 0 && (
+                        <div className="bg-white/90 p-2.5 rounded-lg border border-amber-200 text-amber-900 mt-2">
+                          <p className="font-bold mb-1">คำแนะนำ / รายละเอียดเพิ่มเติม:</p>
+                          <ul className="list-disc list-inside space-y-0.5 text-[11px]">
+                            {gcsHealth.details.map((d: string, idx: number) => (
+                              <li key={idx}>{d}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
 
                   {isFetchingGcsFile && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl flex items-center gap-3 animate-pulse">
