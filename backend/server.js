@@ -556,7 +556,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
 // GCS API - Get documents.json
 app.get('/api/documents', async (req, res) => {
   try {
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json(localDocumentsCache);
     }
@@ -592,7 +592,7 @@ app.post('/api/documents', async (req, res) => {
       localDocumentsCache = documents;
     }
 
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json({ success: true, localOnly: true });
     }
@@ -620,7 +620,7 @@ app.post('/api/documents', async (req, res) => {
 // GCS API - Get faqs.json
 app.get('/api/faqs', async (req, res) => {
   try {
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json(localFaqsCache);
     }
@@ -656,7 +656,7 @@ app.post('/api/faqs', async (req, res) => {
       localFaqsCache = faqs;
     }
 
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json({ success: true, localOnly: true });
     }
@@ -682,12 +682,13 @@ app.post('/api/faqs', async (req, res) => {
 });
 
 
+
 let localChatSessionsCache = [];
 
 // GCS API - Get chat_sessions.json
 app.get('/api/chat-sessions', async (req, res) => {
   try {
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json(localChatSessionsCache);
     }
@@ -719,7 +720,7 @@ app.post('/api/chat-sessions', async (req, res) => {
     const sessions = req.body;
     localChatSessionsCache = sessions;
 
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json({ success: true, localOnly: true });
     }
@@ -749,7 +750,7 @@ let localUnansweredCache = [];
 // GCS API - Get unanswered_questions.json
 app.get('/api/unanswered-questions', async (req, res) => {
   try {
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json(localUnansweredCache);
     }
@@ -781,10 +782,11 @@ app.post('/api/unanswered-questions', async (req, res) => {
     const questions = req.body;
     localUnansweredCache = questions;
 
-    const accessToken = await getAccessToken(res);
+    const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json({ success: true, localOnly: true });
     }
+
 
     const response = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('unanswered_questions.json')}`, {
       method: 'POST',
