@@ -136,29 +136,43 @@ export const StorageService = {
   },
 
   async saveDocuments(docs: DocItem[]): Promise<void> {
+    // Always persist to localStorage immediately
+    localStorage.setItem('gcs_mock_documents', JSON.stringify(docs));
+    
     try {
       console.log(`[GCS] Real save of documents.json to gs://${GCS_BUCKET_NAME}/...`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+
       const response = await fetch('/api/documents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(docs)
+        body: JSON.stringify(docs),
+        signal: controller.signal
       });
+      clearTimeout(timeoutId);
+
       if (!response.ok) {
         throw new Error(`Failed: ${response.statusText}`);
       }
     } catch (e) {
-      console.warn('[StorageService] Error saving documents to real GCS, saving to localStorage:', e);
-      localStorage.setItem('gcs_mock_documents', JSON.stringify(docs));
+      console.warn('[StorageService] GCS save fallback to localStorage:', e);
     }
   },
 
   async getFaqs(): Promise<FAQItem[]> {
     try {
       console.log(`[GCS] Real download of faqs.json from gs://${GCS_BUCKET_NAME}/...`);
-      const response = await fetch('/api/faqs');
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+      const response = await fetch('/api/faqs', { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data) && data.length > 0) {
+          localStorage.setItem('gcs_mock_faqs', JSON.stringify(data));
           return data;
         }
       }
@@ -178,21 +192,30 @@ export const StorageService = {
   },
 
   async saveFaqs(faqs: FAQItem[]): Promise<void> {
+    // Always persist to localStorage immediately
+    localStorage.setItem('gcs_mock_faqs', JSON.stringify(faqs));
+
     try {
       console.log(`[GCS] Real save of faqs.json to gs://${GCS_BUCKET_NAME}/...`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+
       const response = await fetch('/api/faqs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(faqs)
+        body: JSON.stringify(faqs),
+        signal: controller.signal
       });
+      clearTimeout(timeoutId);
+
       if (!response.ok) {
         throw new Error(`Failed: ${response.statusText}`);
       }
     } catch (e) {
-      console.warn('[StorageService] Error saving faqs to real GCS, saving to localStorage:', e);
-      localStorage.setItem('gcs_mock_faqs', JSON.stringify(faqs));
+      console.warn('[StorageService] GCS save faqs fallback to localStorage:', e);
     }
   },
+
 
   // --- Real Chat Sessions Storage (Cross-Tab & Cross-Device Sync) ---
   async getChatSessions(): Promise<ChatSession[]> {

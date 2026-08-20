@@ -1348,6 +1348,10 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
         try {
           const resultStr = reader.result as string;
           const base64Data = resultStr.includes(',') ? resultStr.split(',')[1] : resultStr;
+          
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 6000);
+
           const res = await fetch('/api/gcs/upload', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1355,8 +1359,11 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
               fileName: file.name,
               fileData: base64Data,
               contentType: file.type || 'application/octet-stream'
-            })
+            }),
+            signal: controller.signal
           });
+          clearTimeout(timeoutId);
+
           if (res.ok) {
             const data = await res.json();
             resolve(data.downloadUrl || `/api/gcs/objects/${encodeURIComponent(file.name)}?download=1`);
@@ -1364,7 +1371,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
             resolve('');
           }
         } catch (err) {
-          console.warn('Upload to GCS failed:', err);
+          console.warn('Upload to GCS failed or timed out:', err);
           resolve('');
         }
       };
@@ -1372,6 +1379,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
       reader.readAsDataURL(file);
     });
   };
+
 
   const handleDownloadDocument = (doc: DocItem, format: 'txt' | 'doc' | 'print' = 'txt') => {
     if (!doc) return;
