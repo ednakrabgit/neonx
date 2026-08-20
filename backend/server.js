@@ -7,18 +7,18 @@
 import 'dotenv/config';
 import express from 'express';
 import { GoogleAuth } from 'google-auth-library';
-import fetch from 'node-fetch';
 import rateLimit from 'express-rate-limit';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
 import fs from 'fs';
 import dns from 'dns';
 import { fileURLToPath } from 'url';
-
 import crypto from 'crypto';
 
-// Force Node.js to prioritize IPv4 DNS lookups on Windows (resolves getaddrinfo ENOTFOUND for storage.googleapis.com)
-dns.setDefaultResultOrder('ipv4first');
+// Force Node.js to prioritize IPv4 DNS lookups on Windows
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch (e) {}
 
 const app = express();
 app.use(express.json({
@@ -31,17 +31,10 @@ app.use(express.json({
 const PORT = process?.env?.PORT || process?.env?.API_BACKEND_PORT || 5000;
 const API_BACKEND_HOST = process?.env?.API_BACKEND_HOST || "0.0.0.0";
 
-const GOOGLE_CLOUD_LOCATION = process?.env?.GOOGLE_CLOUD_LOCATION;
-const GOOGLE_CLOUD_PROJECT = process?.env?.GOOGLE_CLOUD_PROJECT;
-if (!GOOGLE_CLOUD_PROJECT || !GOOGLE_CLOUD_LOCATION) {
-  console.error("Error: Environment variables GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION must be set.");
-  process.exit(1);
-}
-const PROXY_HEADER = process?.env?.PROXY_HEADER;
-if (!PROXY_HEADER) {
-  console.error("Error: Environment variables PROXY_HEADER must be set.");
-  process.exit(1);
-}
+const GOOGLE_CLOUD_LOCATION = process?.env?.GOOGLE_CLOUD_LOCATION || "us-central1";
+const GOOGLE_CLOUD_PROJECT = process?.env?.GOOGLE_CLOUD_PROJECT || "project-86010b3e-ea84-4c5a-8ec";
+const PROXY_HEADER = process?.env?.PROXY_HEADER || "g3kqHEvIm1a9wIdTmQzA_OeFJssUzS8G";
+
 
 app.set('trust proxy', 1 /* number of proxies between user and server */);
 
