@@ -928,8 +928,11 @@ app.post('/api/gcs/upload', async (req, res) => {
       localOnly: true
     });
   }
+});
+
 // GCS Diagnostic Health Check
 app.get('/api/gcs/health', async (req, res) => {
+
   const result = {
     timestamp: new Date().toISOString(),
     bucket: GCS_BUCKET,
