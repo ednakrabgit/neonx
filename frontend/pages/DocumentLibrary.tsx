@@ -1,12 +1,13 @@
 import React, { useState, useRef } from 'react';
 import { 
   Search, Plus, Folder, FileText, UploadCloud, HardDrive, 
-  Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle2, X, Sparkles,
+  Rss, Globe, File, Trash2, Edit, AlertTriangle, CheckCircle, CheckCircle2, X, Sparkles,
   Loader2, PlaySquare, Film, Database, Cloud, FolderOpen,
   Code, Eye, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify,
   List, ListOrdered, Eraser, Subscript, Superscript, ChevronLeft,
-  Download, ExternalLink, FileDown
+  Download, ExternalLink, FileDown, ShieldAlert
 } from 'lucide-react';
+
 import { DocItem } from '../types.ts';
 import { StorageService } from '../services/storageService.ts';
 
