@@ -122,13 +122,24 @@ const ALLOWED_UPSTREAM_HOSTS = new Set([
 ]);
 
 let parsedCredentials = undefined;
-if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) {
+const rawCredentials = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+if (rawCredentials) {
   try {
-    parsedCredentials = typeof process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON === 'object'
-      ? process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
-      : JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
+    parsedCredentials = typeof rawCredentials === 'object'
+      ? rawCredentials
+      : JSON.parse(rawCredentials);
   } catch (e) {
     console.warn('[Node Auth] Failed to parse GOOGLE_APPLICATION_CREDENTIALS_JSON:', e.message);
+  }
+}
+
+let explicitAuthClient = null;
+if (parsedCredentials) {
+  try {
+    explicitAuthClient = GoogleAuth.fromJSON(parsedCredentials);
+    console.log('[Node Auth] Initialized Google Auth client from JSON credentials (type:', parsedCredentials.type, ')');
+  } catch (e) {
+    console.warn('[Node Auth] GoogleAuth.fromJSON warning:', e.message);
   }
 }
 
@@ -136,6 +147,7 @@ const auth = new GoogleAuth({
   scopes: ['https://www.googleapis.com/auth/cloud-platform'],
   credentials: parsedCredentials
 });
+
 
 
 function escapeRegex(str) {
@@ -218,9 +230,15 @@ function extractJsonObjects(buffer) {
 
 async function getRawAccessToken() {
   try {
+    if (explicitAuthClient) {
+      const res = await explicitAuthClient.getAccessToken();
+      const token = typeof res === 'string' ? res : (res?.token || null);
+      if (token) return token;
+    }
     const authClient = await auth.getClient();
-    const token = await authClient.getAccessToken();
-    return token ? token.token : null;
+    const res = await authClient.getAccessToken();
+    const token = typeof res === 'string' ? res : (res?.token || null);
+    return token;
   } catch (error) {
     console.warn('[Node Auth] Access token unavailable:', error.message);
     return null;
@@ -229,23 +247,24 @@ async function getRawAccessToken() {
 
 async function getAccessToken(res) {
   try {
-    const authClient = await auth.getClient();
-    const token = await authClient.getAccessToken();
-    return token ? token.token : null;
-  } catch (error) {
-    console.error('[Node Proxy] Authentication error:', error);
-    if (!res) return null;
-    if (error.code === 'ERR_GCLOUD_NOT_LOGGED_IN' || (error.message && error.message.includes('Could not load the default credentials'))) {
+    const token = await getRawAccessToken();
+    if (token) return token;
+    if (res) {
       res.status(401).json({
         error: 'Authentication Required',
-        message: 'Google Cloud Application Default Credentials not found or invalid. Please run "gcloud auth application-default login" and try again.',
+        message: 'Google Cloud Application Default Credentials not found or invalid.',
       });
-    } else {
+    }
+    return null;
+  } catch (error) {
+    console.error('[Node Proxy] Authentication error:', error);
+    if (res) {
       res.status(500).json({ error: `Authentication failed: ${error.message}` });
     }
     return null;
   }
 }
+
 
 
 function getRequestHeaders(accessToken) {

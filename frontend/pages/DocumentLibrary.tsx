@@ -518,7 +518,7 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
     }
   };
 
-  const fetchGcsFiles = async () => {
+  const fetchGcsFiles = async (showToastOnError: boolean = true) => {
     setIsLoadingGcsFiles(true);
     try {
       const response = await fetch('/api/gcs/objects');
@@ -527,9 +527,14 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
       }
       const data = await response.json();
       setGcsFiles(data);
+      if (showToastOnError && data.length > 0) {
+        showToast(`ดึงรายการไฟล์จาก GCS สำเร็จ (${data.length} ไฟล์)`, 'success');
+      }
     } catch (e) {
-      console.error("Error fetching GCS files:", e);
-      showToast('ไม่สามารถเชื่อมต่อ GCS ได้ (กรุณาเช็กการล็อกอิน/สิทธิ์)', 'error');
+      console.warn("GCS proxy unavailable:", e);
+      if (showToastOnError) {
+        showToast('ไม่สามารถเชื่อมต่อ GCS ได้ (กรุณาเช็กการล็อกอินหรือ Service Account)', 'error');
+      }
     } finally {
       setIsLoadingGcsFiles(false);
     }
@@ -569,14 +574,15 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
   };
 
   React.useEffect(() => {
-    fetchGcsFiles();
+    fetchGcsFiles(false);
   }, []);
 
   React.useEffect(() => {
     if (showUploadForm && activeUploadTab === 'gcs') {
-      fetchGcsFiles();
+      fetchGcsFiles(false);
     }
   }, [showUploadForm, activeUploadTab]);
+
 
   // Google Drive Integration States
   const [driveToken, setDriveToken] = useState<string | null>(null);

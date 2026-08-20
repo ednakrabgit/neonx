@@ -8,6 +8,21 @@
     "build": "npm run build --prefix frontend",
     "start": "node backend/server.js"
   },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "express-rate-limit": "^7.5.0",
+    "google-auth-library": "^10.5.0",
+    "ws": "^8.18.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "lucide-react": "latest",
+    "@google/genai": "latest",
+    "@types/node": "latest",
+    "@vitejs/plugin-react": "latest",
+    "typescript": "latest",
+    "vite": "latest"
+  },
   "devDependencies": {
     "concurrently": "latest"
   }
