@@ -121,15 +121,22 @@ const ALLOWED_UPSTREAM_HOSTS = new Set([
   "aiplatform.clients6.google.com",
 ]);
 
-// Uses Google Application Default Credentials (ADC).
-// Supports loading credentials directly from GOOGLE_APPLICATION_CREDENTIALS_JSON env variable (for Render).
-// Otherwise falls back to local gcloud ADC.
+let parsedCredentials = undefined;
+if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) {
+  try {
+    parsedCredentials = typeof process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON === 'object'
+      ? process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
+      : JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON);
+  } catch (e) {
+    console.warn('[Node Auth] Failed to parse GOOGLE_APPLICATION_CREDENTIALS_JSON:', e.message);
+  }
+}
+
 const auth = new GoogleAuth({
   scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-  credentials: process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
-    ? JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON)
-    : undefined
+  credentials: parsedCredentials
 });
+
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
