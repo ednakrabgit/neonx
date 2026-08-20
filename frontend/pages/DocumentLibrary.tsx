@@ -1511,9 +1511,15 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
   };
 
   const handleSave = async () => {
-    if (activeUploadTab === 'local' && selectedFiles.length > 1) {
-      setIsUploadingToGCS(true);
-      try {
+    if (!formData.title && (activeUploadTab !== 'local' || selectedFiles.length <= 1)) {
+      showToast('กรุณาระบุชื่อเอกสาร', 'error');
+      return;
+    }
+
+    setIsUploadingToGCS(true);
+
+    try {
+      if (activeUploadTab === 'local' && selectedFiles.length > 1) {
         let updatedDocs = [...documents];
         
         for (let i = 0; i < selectedFiles.length; i++) {
@@ -1548,53 +1554,40 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
         setSelectedDocId(updatedDocs[0].id);
         setSelectedFiles([]);
         showToast(`นำเข้าเอกสารสำเร็จทั้งหมด ${selectedFiles.length} ไฟล์`, 'success');
-      } catch (error) {
-        showToast('เกิดข้อผิดพลาดในการบันทึกลง GCS', 'error');
-      } finally {
-        setIsUploadingToGCS(false);
+        return;
       }
-      return;
-    }
 
-    if (!formData.title) {
-      showToast('กรุณาระบุชื่อเอกสาร', 'error');
-      return;
-    }
-
-    setIsUploadingToGCS(true);
-    let updatedDocs: DocItem[];
-
-    let rawDownloadUrl = formData.downloadUrl;
-    let rawFileName = formData.fileName;
-    if (selectedFiles.length === 1) {
-      const file = selectedFiles[0];
-      const uploadedUrl = await uploadRawFileToGcs(file);
-      if (uploadedUrl) {
-        rawDownloadUrl = uploadedUrl;
-        rawFileName = file.name;
+      let rawDownloadUrl = formData.downloadUrl;
+      let rawFileName = formData.fileName;
+      if (selectedFiles.length === 1) {
+        const file = selectedFiles[0];
+        const uploadedUrl = await uploadRawFileToGcs(file);
+        if (uploadedUrl) {
+          rawDownloadUrl = uploadedUrl;
+          rawFileName = file.name;
+        }
       }
-    }
 
-    if (isEditing && selectedDocId) {
-      // Update
-      updatedDocs = documents.map(d => 
-        d.id === selectedDocId ? { ...d, ...formData, downloadUrl: rawDownloadUrl || d.downloadUrl, fileName: rawFileName || d.fileName } : d
-      );
-    } else {
-      // Create
-      const newDoc: DocItem = {
-        id: Date.now().toString(),
-        ...formData,
-        downloadUrl: rawDownloadUrl || undefined,
-        fileName: rawFileName || undefined,
-        source: activeUploadTab,
-        date: new Date().toLocaleDateString('th-TH')
-      };
-      updatedDocs = [newDoc, ...updatedDocs];
-    }
+      let updatedDocs: DocItem[];
+      if (isEditing && selectedDocId) {
+        // Update
+        updatedDocs = documents.map(d => 
+          d.id === selectedDocId ? { ...d, ...formData, downloadUrl: rawDownloadUrl || d.downloadUrl, fileName: rawFileName || d.fileName } : d
+        );
+      } else {
+        // Create
+        const newDoc: DocItem = {
+          id: Date.now().toString(),
+          ...formData,
+          downloadUrl: rawDownloadUrl || undefined,
+          fileName: rawFileName || undefined,
+          source: activeUploadTab,
+          date: new Date().toLocaleDateString('th-TH')
+        };
+        updatedDocs = [newDoc, ...updatedDocs];
+      }
 
-    try {
-      // Save to GCS
+      // Save to GCS & localStorage
       await StorageService.saveDocuments(updatedDocs);
       
       // Update local state
@@ -1605,11 +1598,13 @@ export default function DocumentLibrary({ documents, setDocuments, isAdmin, init
       setSelectedFiles([]);
       showToast(isEditing ? 'อัปเดตและบันทึกลง GCS สำเร็จ' : 'นำเข้าและบันทึกลง GCS สำเร็จ', 'success');
     } catch (error) {
-      showToast('เกิดข้อผิดพลาดในการบันทึกลง GCS', 'error');
+      console.error('[DocumentLibrary] Save error:', error);
+      showToast('เกิดข้อผิดพลาดในการบันทึกเอกสาร', 'error');
     } finally {
       setIsUploadingToGCS(false);
     }
   };
+
 
   const confirmDelete = async () => {
     if (docToDelete) {
