@@ -7,6 +7,7 @@ import FAQ from './pages/FAQ.tsx';
 import DocumentLibrary from './pages/DocumentLibrary.tsx';
 import WebSources from './pages/WebSources.tsx';
 import UnansweredReport from './pages/UnansweredReport.tsx';
+import WeeklyReport from './pages/WeeklyReport.tsx';
 import AdminSettings from './pages/AdminSettings.tsx';
 import { StorageService } from './services/storageService.ts';
 import { Loader2 } from 'lucide-react';
@@ -68,7 +69,7 @@ export default function App() {
   const handleLogout = () => {
     setIsAdmin(false);
     // Redirect to CHAT if currently on an admin-only tab
-    if ([TabType.WEB, TabType.REPORT, TabType.ADMIN].includes(activeTab)) {
+    if ([TabType.WEB, TabType.WEEKLY_REPORT, TabType.UNANSWERED, TabType.REPORT, TabType.ADMIN].includes(activeTab)) {
       setActiveTab(TabType.CHAT);
     }
   };
@@ -93,14 +94,38 @@ export default function App() {
         return <DocumentLibrary documents={documents} setDocuments={setDocuments} isAdmin={isAdmin} initialSearch={docSearchQuery} onClearInitialSearch={() => setDocSearchQuery('')} />;
       case TabType.WEB:
         return isAdmin ? <WebSources /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
+      case TabType.WEEKLY_REPORT:
+        return isAdmin ? (
+          <WeeklyReport
+            faqs={faqs}
+            setFaqs={setFaqs}
+            documents={documents}
+            onNavigateToDocs={handleNavigateToDocs}
+            onNavigateToTab={setActiveTab}
+          />
+        ) : (
+          <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />
+        );
+      case TabType.UNANSWERED:
       case TabType.REPORT:
-        return isAdmin ? <UnansweredReport /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
+        return isAdmin ? (
+          <UnansweredReport
+            faqs={faqs}
+            setFaqs={setFaqs}
+            documents={documents}
+            onNavigateToDocs={handleNavigateToDocs}
+            onNavigateToTab={setActiveTab}
+          />
+        ) : (
+          <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />
+        );
       case TabType.ADMIN:
         return isAdmin ? <AdminSettings currentPassword={adminPassword} onPasswordChange={setAdminPassword} /> : <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
       default:
         return <ChatAssistant faqs={faqs} documents={documents} isAdmin={isAdmin} setFaqs={setFaqs} onNavigateToDocs={handleNavigateToDocs} />;
     }
   };
+
 
   return (
     <div className="h-screen h-[100dvh] flex flex-col bg-gray-100 overflow-hidden">

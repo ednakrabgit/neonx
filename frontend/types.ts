@@ -3,9 +3,12 @@ export enum TabType {
   FAQ = 'FAQ',
   DOCS = 'DOCS',
   WEB = 'WEB',
+  WEEKLY_REPORT = 'WEEKLY_REPORT',
+  UNANSWERED = 'UNANSWERED',
   REPORT = 'REPORT',
   ADMIN = 'ADMIN'
 }
+
 
 export interface Attachment {
   type: string; // 'image' | 'file' or mime type
@@ -72,3 +75,13 @@ export interface UnansweredQuestion {
   category: string;
   sessionId: string;
 }
+
+export interface WeeklyActionItem {
+  id: string;
+  title: string;
+  category: 'knowledge' | 'prompt' | 'technical' | 'policy';
+  status: 'pending' | 'in_progress' | 'completed';
+  assignedTo?: string;
+  week: string;
+}
+

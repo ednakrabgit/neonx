@@ -1,4 +1,5 @@
-import { DocItem, FAQItem, ChatSession, UnansweredQuestion } from '../types.ts';
+import { DocItem, FAQItem, ChatSession, UnansweredQuestion, WeeklyActionItem } from '../types.ts';
+
 
 const GCS_BUCKET_NAME = 'viriyah-knowledge-base';
 
@@ -300,6 +301,58 @@ export const StorageService = {
 
   async clearUnansweredQuestions(): Promise<void> {
     await this.saveUnansweredQuestions([]);
+  },
+
+  // --- Weekly Action Plan Items ---
+  async getWeeklyActionItems(): Promise<WeeklyActionItem[]> {
+    const defaultItems: WeeklyActionItem[] = [
+      {
+        id: 'act-1',
+        title: 'เพิ่มเอกสารคู่มือ "การต่ออายุใบอนุญาตนายหน้าประกันวินาศภัย 2569" ลงในคลังเอกสาร',
+        category: 'knowledge',
+        status: 'completed',
+        assignedTo: 'ทีมวิชาการ',
+        week: 'current'
+      },
+      {
+        id: 'act-2',
+        title: 'สร้าง FAQ เรื่อง "การชำระค่าธรรมเนียมผ่าน QR Code พร้อมเพย์"',
+        category: 'knowledge',
+        status: 'completed',
+        assignedTo: 'Admin',
+        week: 'current'
+      },
+      {
+        id: 'act-3',
+        title: 'ปรับปรุง System Prompt ให้ตอบสั้นกระชับและรองรับ LINE Mobile Screen ได้ดียิ่งขึ้น',
+        category: 'prompt',
+        status: 'in_progress',
+        assignedTo: 'ทีมพัฒนา AI',
+        week: 'current'
+      },
+      {
+        id: 'act-4',
+        title: 'เพิ่มตารางการสอบ คปภ. สัญจร ประจำไตรมาสที่ 3 ในคลังเอกสาร',
+        category: 'knowledge',
+        status: 'pending',
+        assignedTo: 'ทีมข้อมูลศูนย์ฝึก',
+        week: 'current'
+      }
+    ];
+
+    const local = localStorage.getItem('iptc_weekly_action_items');
+    if (local) {
+      try {
+        const parsed = JSON.parse(local);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch (e) {}
+    }
+    return defaultItems;
+  },
+
+  async saveWeeklyActionItems(items: WeeklyActionItem[]): Promise<void> {
+    localStorage.setItem('iptc_weekly_action_items', JSON.stringify(items));
   }
 };
+
 
