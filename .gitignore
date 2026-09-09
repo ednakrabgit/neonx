@@ -1,8 +1,14 @@
 node_modules/
 frontend/node_modules/
 backend/node_modules/
+dist_electron/
+*.exe
+*.msi
+*.zip
+backend/iptc_analytics.db
+backend/iptc_analytics.db-shm
+backend/iptc_analytics.db-wal
 .env
-
 .env.local
 backend/.env
 backend/.env.local

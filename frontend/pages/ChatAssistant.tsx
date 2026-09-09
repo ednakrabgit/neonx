@@ -1,8 +1,131 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Layers, FileText, Plus, CheckCircle2, ExternalLink, Download, Image as ImageIcon, ShieldCheck, Clock, ArrowDown, ArrowUp } from 'lucide-react';
+import { Send, Bot, User, Layers, FileText, Plus, CheckCircle2, ExternalLink, Download, Image as ImageIcon, ShieldCheck, Clock, ArrowDown, ArrowUp, Mic, MicOff, Volume2, VolumeX, Square, Play, Sparkles } from 'lucide-react';
 import { Message, FAQItem, DocItem, ChatSession, ChatMessage, Attachment } from '../types.ts';
 import { GoogleGenAI } from '@google/genai';
 import { StorageService } from '../services/storageService.ts';
+
+// Find best natural Thai female voice across browsers (Edge Natural, Chrome, Windows, Apple)
+function getBestThaiFemaleVoice(voices: SpeechSynthesisVoice[], preferredVoiceName?: string): { voice: SpeechSynthesisVoice | null; isExplicitFemale: boolean } {
+  if (!voices || voices.length === 0) {
+    return { voice: null, isExplicitFemale: false };
+  }
+
+  // 0. User's manually preferred voice
+  if (preferredVoiceName && preferredVoiceName !== 'GOOGLE_HD_FEMALE' && preferredVoiceName !== 'DEFAULT_FEMALE') {
+    const matched = voices.find(v => v.name === preferredVoiceName);
+    if (matched) {
+      const isFem = !matched.name.toLowerCase().includes('niwat') && !matched.name.toLowerCase().includes('male') && !matched.name.toLowerCase().includes('man');
+      if (isFem) return { voice: matched, isExplicitFemale: true };
+    }
+  }
+
+  const thaiVoices = voices.filter(v => {
+    const l = v.lang.toLowerCase();
+    const n = v.name.toLowerCase();
+    const isThai = l.startsWith('th') || l.includes('th') || n.includes('thai') || n.includes('ภาษาไทย') || n.includes('premwadee') || n.includes('achara');
+    const isNotMale = !n.includes('niwat') && !n.includes('male') && !n.includes('man') && !n.includes('david') && !n.includes('george');
+    return isThai && isNotMale;
+  });
+
+  if (thaiVoices.length === 0) {
+    return { voice: null, isExplicitFemale: false };
+  }
+
+  // 1. Natural / Neural Thai Female voices (e.g., Microsoft Premwadee Online (Natural), Microsoft Achara Online (Natural))
+  const naturalFemale = thaiVoices.find(v => {
+    const n = v.name.toLowerCase();
+    const isNatural = n.includes('natural') || n.includes('online') || n.includes('neural');
+    const isFemale = n.includes('premwadee') || n.includes('achara') || n.includes('female');
+    return isNatural || isFemale;
+  });
+  if (naturalFemale) return { voice: naturalFemale, isExplicitFemale: true };
+
+  // 2. Known Thai Female voices (Premwadee, Achara, Google ภาษาไทย, Kanya, Narisa, Pattara, Siri)
+  const knownFemale = thaiVoices.find(v => {
+    const n = v.name.toLowerCase();
+    return (
+      n.includes('premwadee') ||
+      n.includes('achara') ||
+      n.includes('ภาษาไทย') ||
+      n.includes('google') ||
+      n.includes('kanya') ||
+      n.includes('narisa') ||
+      n.includes('pattara') ||
+      n.includes('siri') ||
+      n.includes('female') ||
+      n.includes('woman')
+    );
+  });
+  if (knownFemale) return { voice: knownFemale, isExplicitFemale: true };
+
+  // 3. Fallback to any strictly non-male Thai voice
+  return { voice: thaiVoices[0], isExplicitFemale: true };
+}
+
+// Clean text for speech synthesis to make it sound human-like, natural, and conversational
+function cleanTextForSpeech(text: string): string {
+  if (!text) return '';
+  let cleaned = text;
+
+  // Strip external sources, video links and footnotes from being read aloud
+  cleaned = cleaned.split('\n\n**แหล่งข้อมูลอ้างอิงภายนอก:**')[0];
+  cleaned = cleaned.split('แหล่งข้อมูลอ้างอิงภายนอก:')[0];
+  cleaned = cleaned.split('ดูเพิ่มเติม (YouTube):')[0];
+  cleaned = cleaned.split('ดูเพิ่มเติม (Video):')[0];
+  
+  // Clean markdown headers, styles & table formatting
+  cleaned = cleaned.replace(/^\|.*\|$/gm, ' ');
+  cleaned = cleaned.replace(/\|/g, ' ');
+  cleaned = cleaned.replace(/-{3,}/g, ' ');
+  cleaned = cleaned.replace(/\*\*([^*]+)\*\*/g, '$1');
+  cleaned = cleaned.replace(/\*([^*]+)\*/g, '$1');
+  cleaned = cleaned.replace(/__([^_]+)__/g, '$1');
+  cleaned = cleaned.replace(/_([^_]+)_/g, '$1');
+  cleaned = cleaned.replace(/`([^`]+)`/g, '$1');
+  cleaned = cleaned.replace(/###?\s*/g, '');
+  
+  // Replace markdown links [title](url) -> title
+  cleaned = cleaned.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  cleaned = cleaned.replace(/\[cite:[^\]]*\]/gi, '');
+  cleaned = cleaned.replace(/https?:\/\/\S+/gi, '');
+  
+  // Smooth out document reference lines
+  cleaned = cleaned.replace(/📄\s*\*\*อ้างอิง(?:จาก)?(?:คลัง)?เอกสารศูนย์ฝึก:\*\*\s*([^\n]+)/gi, 'อ้างอิงจากเอกสาร $1');
+  cleaned = cleaned.replace(/📄\s*อ้างอิงเอกสารศูนย์ฝึก:\s*([^\n]+)/gi, 'อ้างอิงจากเอกสาร $1');
+
+  // Convert numbering like "1. ", "2. " into natural conversational pauses
+  cleaned = cleaned.replace(/^\s*(\d+)\.\s+/gm, ' ข้อ $1. ');
+  cleaned = cleaned.replace(/\n\s*-\s+/g, ' และ ');
+  cleaned = cleaned.replace(/\n\s*\*\s+/g, ' และ ');
+
+  // Remove symbol clutter & emojis
+  cleaned = cleaned.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ');
+  cleaned = cleaned.replace(/[•▪▫▶►★☆✦✧✓✔✕✖📄💡🎬🚀↗📌📢✨🔊🔈]/g, ' ');
+
+  // Standardize common Thai & insurance acronyms for natural pronunciation
+  cleaned = cleaned.replace(/\bCPD\b/gi, 'ซีพีดี');
+  cleaned = cleaned.replace(/\bFAQ\b/gi, 'คำถามที่พบบ่อย');
+  cleaned = cleaned.replace(/\bAI\b/gi, 'เอไอ');
+  cleaned = cleaned.replace(/\bIPTC\b/gi, 'ไอพีทีซี');
+  cleaned = cleaned.replace(/\bPDF\b/gi, 'พีดีเอฟ');
+  cleaned = cleaned.replace(/\bLINE\b/gi, 'ไลน์');
+  cleaned = cleaned.replace(/\bOA\b/gi, 'โอเอ');
+  cleaned = cleaned.replace(/\bพ\.?ร\.?บ\b/gi, 'พ.ร.บ.');
+  cleaned = cleaned.replace(/\bค\.?ป\.?ภ\b/gi, 'คปภ.');
+  cleaned = cleaned.replace(/\bบมจ\./gi, 'บริษัท');
+  cleaned = cleaned.replace(/\bโทร\./gi, 'โทรศัพท์');
+  cleaned = cleaned.replace(/\bอีเมล\b|\be-?mail\b/gi, 'อีเมล');
+  cleaned = cleaned.replace(/\bwww\./gi, 'เว็บไซต์ ');
+
+  // Clean excess parenthesis and repeated punctuation that glitch TTS
+  cleaned = cleaned.replace(/[()\[\]{}]/g, ' ');
+  cleaned = cleaned.replace(/\.{2,}/g, '.');
+
+  // Natural pause on linebreaks
+  cleaned = cleaned.replace(/\n+/g, ' ');
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+  return cleaned;
+}
 
 // Extract YouTube video ID and full URL from message text
 function extractYoutubeVideos(text: string) {
@@ -178,6 +301,92 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
 
   // Chat Session ID State
   const [sessionId, setSessionId] = useState<string>('');
+
+  // Voice Speech-to-Text (STT) & Text-to-Speech (TTS) State
+  const [isListening, setIsListening] = useState(false);
+  const [speechRecognitionSupported, setSpeechRecognitionSupported] = useState(true);
+  const recognitionRef = useRef<any>(null);
+
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [speechRate, setSpeechRate] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem('iptc_speech_rate');
+      return stored ? parseFloat(stored) : 1.18;
+    } catch {
+      return 1.18;
+    }
+  });
+  const [autoSpeak, setAutoSpeak] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('iptc_auto_speak_enabled') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [selectedVoiceName, setSelectedVoiceName] = useState<string>(() => {
+    try {
+      return localStorage.getItem('iptc_selected_voice_name') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  const synthRef = useRef<SpeechSynthesis | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const speechKeepAliveRef = useRef<any>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const audioBlobUrlRef = useRef<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const isVoiceTriggeredRef = useRef<boolean>(false);
+
+  // Voice Synthesis and Recognition Initialization
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      synthRef.current = window.speechSynthesis;
+      const updateVoices = () => {
+        if (synthRef.current) {
+          const vs = synthRef.current.getVoices();
+          if (vs && vs.length > 0) {
+            voicesRef.current = vs;
+            setAvailableVoices(vs);
+          }
+        }
+      };
+      updateVoices();
+      if (synthRef.current.onvoiceschanged !== undefined) {
+        synthRef.current.onvoiceschanged = updateVoices;
+      }
+      // Interval retry for Chrome voice loading
+      const timer = setInterval(updateVoices, 500);
+      setTimeout(() => clearInterval(timer), 3000);
+    }
+
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setSpeechRecognitionSupported(false);
+    }
+
+    return () => {
+      if (audioPlayerRef.current) {
+        try {
+          audioPlayerRef.current.pause();
+          audioPlayerRef.current.src = '';
+        } catch {}
+      }
+      if (synthRef.current) {
+        synthRef.current.cancel();
+      }
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop(); } catch (e) {}
+      }
+      if (speechKeepAliveRef.current) {
+        clearInterval(speechKeepAliveRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let activeSid = sessionStorage.getItem('active_chat_session_id');
@@ -400,9 +609,322 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
     return { category, matchedDocsCount, suggestions: dynamicSuggestions };
   };
 
-  const handleSend = async (overrideInput?: string) => {
+  const toggleAutoSpeak = () => {
+    const nextVal = !autoSpeak;
+    setAutoSpeak(nextVal);
+    try {
+      localStorage.setItem('iptc_auto_speak_enabled', String(nextVal));
+    } catch {}
+    showToast(nextVal ? 'เปิดระบบอ่านออกเสียงคำตอบอัตโนมัติ 🔊' : 'ปิดระบบอ่านออกเสียงคำตอบ 🔈');
+    if (!nextVal && isSpeaking) {
+      stopSpeaking();
+    }
+  };
+
+  const stopSpeaking = () => {
+    // 1. Abort ongoing network audio fetch immediately
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch (e) {}
+      abortControllerRef.current = null;
+    }
+
+    // 2. Stop HTML5 audio player immediately
+    if (audioPlayerRef.current) {
+      try {
+        audioPlayerRef.current.pause();
+        audioPlayerRef.current.currentTime = 0;
+        audioPlayerRef.current.src = '';
+        audioPlayerRef.current.load();
+      } catch (e) {}
+      audioPlayerRef.current = null;
+    }
+
+    // 3. Revoke active audio Blob URL to free browser memory
+    if (audioBlobUrlRef.current) {
+      try {
+        URL.revokeObjectURL(audioBlobUrlRef.current);
+      } catch (e) {}
+      audioBlobUrlRef.current = null;
+    }
+
+    // 4. Stop speech synthesis keepalive timer
+    if (speechKeepAliveRef.current) {
+      clearInterval(speechKeepAliveRef.current);
+      speechKeepAliveRef.current = null;
+    }
+
+    // 5. Force cancel browser speech synthesis (double call for Chrome SAPI bug)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.pause();
+        window.speechSynthesis.cancel();
+        setTimeout(() => {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }, 40);
+      } catch {}
+    }
+
+    setIsSpeaking(false);
+    setSpeakingMsgId(null);
+  };
+
+  const fallbackBrowserSpeak = (clean: string, msgId?: string, forceVoiceName?: string, customRate?: number) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setIsSpeaking(false);
+      setSpeakingMsgId(null);
+      return;
+    }
+    if (!synthRef.current) {
+      synthRef.current = window.speechSynthesis;
+    }
+    const allVoices = (synthRef.current?.getVoices() || []).length > 0
+      ? synthRef.current.getVoices()
+      : (voicesRef.current || []);
+
+    const targetVoiceName = forceVoiceName !== undefined ? forceVoiceName : selectedVoiceName;
+    const { voice: femaleVoice } = getBestThaiFemaleVoice(allVoices, targetVoiceName);
+
+    // If no female voice found on device, do NOT speak with male voice
+    if (!femaleVoice && targetVoiceName !== 'FORCE_TEST') {
+      console.warn('No Thai female voice found on device; skipping browser male fallback');
+      setIsSpeaking(false);
+      setSpeakingMsgId(null);
+      return;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = 'th-TH';
+    const rateToUse = customRate !== undefined ? customRate : speechRate;
+    utterance.rate = Math.min(Math.max(rateToUse, 0.8), 1.6);
+    utterance.pitch = 1.05; // Natural, pleasant Thai female tone
+
+    if (femaleVoice) {
+      utterance.voice = femaleVoice;
+    }
+
+    utterance.onstart = () => {
+      setIsSpeaking(true);
+      setSpeakingMsgId(msgId || 'active');
+    };
+    utterance.onend = () => {
+      setIsSpeaking(false);
+      setSpeakingMsgId(null);
+      if (speechKeepAliveRef.current) {
+        clearInterval(speechKeepAliveRef.current);
+        speechKeepAliveRef.current = null;
+      }
+    };
+    utterance.onerror = (e) => {
+      console.warn('Speech synthesis error:', e);
+      setIsSpeaking(false);
+      setSpeakingMsgId(null);
+      if (speechKeepAliveRef.current) {
+        clearInterval(speechKeepAliveRef.current);
+        speechKeepAliveRef.current = null;
+      }
+    };
+
+    try {
+      synthRef.current?.speak(utterance);
+      speechKeepAliveRef.current = setInterval(() => {
+        if (synthRef.current && synthRef.current.speaking) {
+          synthRef.current.pause();
+          synthRef.current.resume();
+        }
+      }, 8000);
+    } catch (e) {}
+  };
+
+  const testVoice = async (voiceName: string, customRate?: number) => {
+    stopSpeaking();
+    const sampleText = "สวัสดีค่ะ ดิฉันคือผู้ช่วย AI ศูนย์ฝึกอบรมและพัฒนานักประกันภัย ยินดีให้บริการค่ะ";
+    const rateToUse = customRate !== undefined ? customRate : speechRate;
+
+    // If testing Google HD Natural Thai Female voice or default
+    if (!voiceName || voiceName === 'GOOGLE_HD_FEMALE' || voiceName === 'DEFAULT_FEMALE') {
+      await speakText(sampleText, 'test', undefined, rateToUse);
+      return;
+    }
+
+    // Specific browser voice
+    fallbackBrowserSpeak(sampleText, 'test', voiceName, rateToUse);
+  };
+
+  const speakText = async (text: string, msgId?: string, forceVoice?: string, customRate?: number) => {
+    // If currently speaking this same message, clicking again acts as pause/stop
+    if (isSpeaking && speakingMsgId === msgId) {
+      stopSpeaking();
+      return;
+    }
+
+    stopSpeaking();
+
+    const clean = cleanTextForSpeech(text);
+    if (!clean) return;
+
+    const rateToUse = customRate !== undefined ? customRate : speechRate;
+    const voiceToUse = forceVoice !== undefined ? forceVoice : selectedVoiceName;
+
+    // Use HD Female Audio Engine if default or GOOGLE_HD_FEMALE is selected
+    const isHDGoogle = !voiceToUse || voiceToUse === 'GOOGLE_HD_FEMALE' || voiceToUse === 'DEFAULT_FEMALE';
+
+    if (isHDGoogle) {
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setIsSpeaking(true);
+      setSpeakingMsgId(msgId || 'active');
+
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean, speed: rateToUse }),
+          signal: controller.signal
+        });
+
+        if (!res.ok) {
+          throw new Error(`TTS server status ${res.status}`);
+        }
+
+        const blob = await res.blob();
+        if (controller.signal.aborted) return;
+
+        const audioUrl = URL.createObjectURL(blob);
+        audioBlobUrlRef.current = audioUrl;
+
+        const audio = new Audio(audioUrl);
+        audioPlayerRef.current = audio;
+        audio.playbackRate = rateToUse;
+        audio.defaultPlaybackRate = rateToUse;
+
+        audio.onplay = () => {
+          setIsSpeaking(true);
+          setSpeakingMsgId(msgId || 'active');
+        };
+
+        audio.onended = () => {
+          setIsSpeaking(false);
+          setSpeakingMsgId(null);
+          if (audioBlobUrlRef.current) {
+            try { URL.revokeObjectURL(audioBlobUrlRef.current); } catch {}
+            audioBlobUrlRef.current = null;
+          }
+        };
+
+        audio.onerror = (err) => {
+          console.warn('Audio playback error:', err);
+          stopSpeaking();
+        };
+
+        await audio.play();
+      } catch (err: any) {
+        if (err.name === 'AbortError') return;
+        console.warn('HD TTS error, falling back to female browser synthesis:', err);
+        fallbackBrowserSpeak(clean, msgId, undefined, rateToUse);
+      }
+      return;
+    }
+
+    // Otherwise use selected browser voice
+    fallbackBrowserSpeak(clean, msgId, voiceToUse, rateToUse);
+  };
+
+  const toggleListening = () => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('เบราว์เซอร์นี้ไม่รองรับการแปลงเสียงพูดเป็นข้อความ (กรุณาใช้ Chrome หรือ Edge ค่ะ)');
+      return;
+    }
+
+    if (isListening) {
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop(); } catch (e) {}
+      }
+      setIsListening(false);
+      return;
+    }
+
+    // Stop TTS if speaking
+    if (isSpeaking) {
+      stopSpeaking();
+    }
+
+    try {
+      const recognition = new SpeechRec();
+      recognition.lang = 'th-TH';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      let finalTranscript = '';
+
+      recognition.onstart = () => {
+        setIsListening(true);
+      };
+
+      recognition.onresult = (event: any) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          const item = event.results[i];
+          if (item.isFinal) {
+            finalTranscript += item[0].transcript;
+          } else {
+            interim += item[0].transcript;
+          }
+        }
+        const combined = finalTranscript || interim;
+        if (combined) {
+          setInput(combined);
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        console.warn('Speech recognition error:', event.error);
+        setIsListening(false);
+        if (event.error === 'not-allowed') {
+          showToast('กรุณาอนุญาตสิทธิ์การใช้งานไมโครโฟนในเบราว์เซอร์');
+        } else if (event.error !== 'no-speech') {
+          showToast(`เกิดข้อผิดพลาดในการรับเสียง (${event.error})`);
+        }
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+        // If final speech was captured, automatically send and flag as voice query
+        if (finalTranscript && finalTranscript.trim().length > 0) {
+          handleSend(finalTranscript.trim(), true);
+        }
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch (err) {
+      console.error('Failed to start speech recognition:', err);
+      setIsListening(false);
+      showToast('ไม่สามารถเปิดใช้งานไมโครโฟนได้');
+    }
+  };
+
+  const handleSend = async (overrideInput?: string, fromVoice = false) => {
     const textToSend = overrideInput || input;
     if (!textToSend.trim() || isLoading) return;
+
+    // Track whether this question was sent via voice microphone
+    isVoiceTriggeredRef.current = fromVoice;
+
+    if (isListening) {
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop(); } catch (e) {}
+      }
+      setIsListening(false);
+    }
+    if (isSpeaking) {
+      stopSpeaking();
+    }
 
     forceScrollRef.current = true;
     setIsUserScrolledUp(false);
@@ -534,39 +1056,65 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
           setMessages(prev => [...prev, mockResponse]);
           setIsLoading(false);
           saveMessageToHistory('model', foundAnswer);
+          if (isVoiceTriggeredRef.current || autoSpeak) {
+            speakText(foundAnswer, mockResponse.id);
+            isVoiceTriggeredRef.current = false;
+          }
           if (isUnansweredResponse(foundAnswer)) {
             saveUnanswered(userMsg.text);
           }
-        }, 1500);
+        }, 150);
         return;
       }
 
-      // --- Real Gemini API Call ---
+      // --- Real Gemini API Call (Optimized for Sub-Second Response) ---
       const ai = new GoogleGenAI({ apiKey: apiKey, vertexai: true });
       
-      const faqContext = faqs.map(f => `Q: ${f.question}\nA: ${f.answer}${f.youtubeUrl ? `\nYouTube: ${f.youtubeUrl}` : ''}${f.videoUrl ? `\nVideo: ${f.videoUrl}` : ''}`).join('\n\n');
-      const docContext = documents.map(d => `หัวข้อ: ${d.title}\nเนื้อหา:\n${d.content}${d.youtubeUrl ? `\nYouTube: ${d.youtubeUrl}` : ''}${d.videoUrl ? `\nVideo: ${d.videoUrl}` : ''}`).join('\n\n---\n\n');
+      // Context Filtering: Prioritize top relevant FAQs and Docs to reduce prompt size & latency
+      const queryLower = userMsg.text.toLowerCase();
+      const queryWords = queryLower.split(/\s+/).filter(w => w.length > 1);
+
+      const scoredFaqs = faqs.map(f => {
+        let score = 0;
+        const qL = f.question.toLowerCase();
+        const aL = f.answer.toLowerCase();
+        if (qL.includes(queryLower)) score += 10;
+        for (const w of queryWords) {
+          if (qL.includes(w)) score += 3;
+          if (aL.includes(w)) score += 1;
+        }
+        return { ...f, score };
+      }).sort((a, b) => b.score - a.score);
+
+      const scoredDocs = documents.map(d => {
+        let score = 0;
+        const tL = d.title.toLowerCase();
+        const cL = d.content.toLowerCase();
+        if (tL.includes(queryLower)) score += 10;
+        for (const w of queryWords) {
+          if (tL.includes(w)) score += 3;
+          if (cL.includes(w)) score += 1;
+        }
+        return { ...d, score };
+      }).sort((a, b) => b.score - a.score);
+
+      const topFaqs = (scoredFaqs[0]?.score > 0 ? scoredFaqs.slice(0, 8) : faqs.slice(0, 6));
+      const topDocs = (scoredDocs[0]?.score > 0 ? scoredDocs.slice(0, 4) : documents.slice(0, 3));
+
+      const faqContext = topFaqs.map(f => `Q: ${f.question}\nA: ${f.answer}${f.youtubeUrl ? `\nYouTube: ${f.youtubeUrl}` : ''}${f.videoUrl ? `\nVideo: ${f.videoUrl}` : ''}`).join('\n\n');
+      const docContext = topDocs.map(d => `หัวข้อ: ${d.title}\nเนื้อหา:\n${d.content.slice(0, 2000)}${d.youtubeUrl ? `\nYouTube: ${d.youtubeUrl}` : ''}${d.videoUrl ? `\nVideo: ${d.videoUrl}` : ''}`).join('\n\n---\n\n');
 
       const systemInstruction = `
 บทบาทของคุณ (ROLE)
 คุณคือ "ผู้ช่วยศูนย์ฝึกอบรมและพัฒนานักประกันภัย" ของบริษัท วิริยะประกันภัย จำกัด (มหาชน)
-ทำหน้าที่ตอบคำถามให้กับตัวแทน/นายหน้าประกันภัยอย่างมืออาชีพ
-คุณพูดจาสุภาพ เป็นมิตร ใช้สรรพนามแทนตัวเองว่า "ดิฉัน" ลงท้ายประโยคด้วย "ค่ะ/คะ"
+ทำหน้าที่ตอบคำถามให้กับตัวแทน/นายหน้าประกันภัยอย่างมืออาชีพ สุภาพ เป็นมิตร ใช้สรรพนามแทนตัวเองว่า "ดิฉัน" ลงท้ายประโยคด้วย "ค่ะ/คะ"
 
-[ข้อกำหนดสำคัญในการตอบคำถาม (CRITICAL RESPONSE RULES)]
-1. เมื่อผู้ใช้สอบถาม ให้ดึงข้อมูลและเนื้อหาที่เกี่ยวข้องจาก [คลังเอกสารและสื่อการอบรม] หรือ [คำถามที่พบบ่อย (FAQ)] มาตอบอย่างถูกต้อง ครบถ้วน ละเอียดเพียงพอ และเข้าใจง่าย
-2. ห้ามตอบเลี่ยง หรือตอบสั้นๆ แบบคลุมเครือเพียงแค่ว่า "พบว่ามีหลักสูตร..." หรือ "มีข้อมูลในเอกสาร..." ให้สกัดข้อเท็จจริง เงื่อนไข ชั่วโมงการอบรม เกณฑ์ คปภ. และขั้นตอนปฏิบัติตามเนื้อหาเอกสารมาอธิบายอย่างชัดเจน
-3. หากคำถามเกี่ยวกับ "ใบอนุญาตหมดอายุต้องสอบใหม่ไหม" หรือการต่ออายุใบอนุญาต:
-   - อธิบายแยกแยะกรณีอย่างชัดเจน (เช่น ต่ออายุตามปกติไม่ต้องสอบใหม่แต่ต้องอบรม vs ใบอนุญาตขาดต่อจนสิ้นผลที่ต้องสอบใหม่)
-   - ระบุหลักเกณฑ์การอบรม CPD (10 ชม. / 50 ชม.) และขั้นตอนที่เกี่ยวข้องให้ครบถ้วน
-4. จัดรูปแบบคำตอบให้อ่านง่าย สวยงาม ใช้ Bullet points, การเว้นวรรค และตัวหนาเน้นประเด็นสำคัญ
-5. ระบุอ้างอิงแหล่งที่มาไว้ที่บรรทัดสุดท้ายของคำตอบเสมอในรูปแบบ:
-   📄 **อ้างอิงเอกสารศูนย์ฝึก:** [ชื่อเอกสาร หรือชื่อหัวข้อ FAQ ที่นำข้อมูลมาตอบ]
-6. ห้ามแสดงรหัสอ้างอิงหรือวงเล็บตัวเลข เช่น [cite: 1, 2, 3] หรือ [cite: ...] ในเนื้อหาตอบเด็ดขาด
-
-[ข้อกำหนดในการวิเคราะห์และตอบคำถามต่อเนื่อง (MULTI-TURN DIALOGUE CONTEXT)]
-1. คุณต้องอ่านและนำประวัติการสนทนาย้อนหลังทั้งหมดที่ผ่านมา มาวิเคราะห์เชื่อมโยงความหมายกับคำถามล่าสุดของผู้ใช้เสมอ
-2. หากผู้ใช้ถามคำถามสั้นๆ หรือถามเจาะจงต่อเนื่อง (เช่น "ถ้าเป็นตัวแทน...", "แล้วถ้าเป็นนายหน้าล่ะ...", "ต้องใช้กี่ชั่วโมง...", "แล้วถ้าสอบไม่ผ่านล่ะ...") ให้ระบุคำตอบที่เชื่อมโยงกับหัวข้อเดิมอย่างลื่นไหลและตรงประเด็น โดยตอบสรุปเนื้อหาที่ตรงกับสถานะที่ถามเพิ่มทันที
+[ข้อกำหนดสำคัญในการตอบคำถาม]
+1. ดึงข้อมูลจาก [คลังเอกสารและสื่อการอบรม] หรือ [คำถามที่พบบ่อย (FAQ)] มาตอบอย่างถูกต้อง ครบถ้วน กระชับ และตรงประเด็น
+2. หากเป็นเรื่องใบอนุญาตหมดอายุ ให้ชี้แจงชัดเจน (ต่ออายุตามกำหนดอบรม CPD 10/50 ชม. ไม่ต้องสอบใหม่ vs ขาดต่อสิ้นผลที่ต้องสอบใหม่)
+3. จัดรูปแบบให้อ่านง่าย ใช้ Bullet points และตัวหนา
+4. ระบุแหล่งที่มาบรรทัดสุดท้าย: 📄 **อ้างอิงเอกสารศูนย์ฝึก:** [ชื่อเอกสารหรือหัวข้อ FAQ]
+5. ห้ามแสดงรหัสอ้างอิง [cite: ...] เด็ดขาด
 
 [คำถามที่พบบ่อย (FAQ)]
 ${faqContext}
@@ -575,10 +1123,10 @@ ${faqContext}
 ${docContext}
       `;
 
-      // Build multi-turn conversation history for Gemini API
+      // Build multi-turn conversation history for Gemini API (keep recent 6 turns for speed)
       const recentHistory = messages
         .filter(m => m.id !== '1' && m.text && !m.text.includes('ขออภัยค่ะ เกิดข้อผิดพลาด'))
-        .slice(-10);
+        .slice(-6);
 
       const conversationContents = [
         ...recentHistory.map(m => ({
@@ -591,15 +1139,18 @@ ${docContext}
         }
       ];
 
+      // Check if user explicitly asked for external web search
+      const needsWebSearch = /ค้นหาเว็บ|ข่าวล่าสุด|เสิร์ช|google search/i.test(queryLower);
+
       const response = await ai.models.generateContent({
         model: 'gemini-2.5-flash',
         contents: conversationContents,
         config: {
           systemInstruction: systemInstruction,
-          temperature: 0.2,
-          topP: 0.9,
-          maxOutputTokens: 8192,
-          tools: [{ googleSearch: {} }],
+          temperature: 0.1,
+          topP: 0.85,
+          maxOutputTokens: 2048,
+          ...(needsWebSearch ? { tools: [{ googleSearch: {} }] } : {})
         }
       });
 
@@ -658,6 +1209,10 @@ ${docContext}
       setIsUserScrolledUp(false);
       setMessages(prev => [...prev, modelMsg]);
       saveMessageToHistory('model', responseText);
+      if (isVoiceTriggeredRef.current || autoSpeak) {
+        speakText(responseText, modelMsg.id);
+        isVoiceTriggeredRef.current = false;
+      }
       if (isUnansweredResponse(responseText)) {
         saveUnanswered(userMsg.text);
       }
@@ -734,6 +1289,265 @@ ${docContext}
         </div>
       )}
 
+      {/* Voice Selection & Testing Modal */}
+      {showVoiceModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-fade-in">
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-[#0033A2] to-[#011B4D] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xl">👩‍💼</span>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base text-[#FCAF17]">ตั้งค่าเสียงผู้หญิง (Thai Female Voice)</h3>
+                  <p className="text-[11px] text-blue-100">เลือกและทดสอบฟังเสียงตอบกลับภาษาไทย</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  setShowVoiceModal(false);
+                }}
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center text-white text-xs font-bold transition-all cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3 max-h-[65vh] overflow-y-auto">
+              <p className="text-xs text-slate-600 font-medium">
+                เลือกและทดสอบฟังเสียงผู้หญิงภาษาไทย พร้อมปรับระดับความเร็วในการอ่าน:
+              </p>
+
+              {/* Speed / Rate Setting Control */}
+              <div className="p-3 sm:p-3.5 bg-gradient-to-r from-blue-50/80 to-amber-50/50 border border-blue-100 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-[#011B4D]">⚡ ความเร็วในการอ่าน (Reading Speed):</span>
+                    <span className="bg-[#0033A2] text-[#FCAF17] text-[11px] font-bold px-2 py-0.5 rounded-full shadow-2xs">
+                      {speechRate.toFixed(2)}x
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md">
+                    {speechRate >= 1.3 ? 'เร็วพิเศษ' : speechRate >= 1.17 ? 'เร็วเป็นธรรมชาติ ⭐ (แนะนำ)' : speechRate >= 1.1 ? 'กระชับพอดี' : 'ความเร็วปกติ'}
+                  </span>
+                </div>
+
+                {/* Preset Speed Chips */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    { label: '1.0x ปกติ', rate: 1.0 },
+                    { label: '1.15x กำลังพอดี', rate: 1.15 },
+                    { label: '1.18x เร็วเป็นธรรมชาติ ⭐', rate: 1.18 },
+                    { label: '1.28x กระชับคล่องแคล่ว', rate: 1.28 },
+                    { label: '1.38x เร็วพิเศษ', rate: 1.38 },
+                  ].map((p) => {
+                    const isSelected = Math.abs(speechRate - p.rate) < 0.02;
+                    return (
+                      <button
+                        key={p.rate}
+                        type="button"
+                        onClick={() => {
+                          setSpeechRate(p.rate);
+                          try {
+                            localStorage.setItem('iptc_speech_rate', String(p.rate));
+                          } catch {}
+                          showToast(`ปรับความเร็วเสียงอ่านเป็น ${p.rate}x`);
+                          testVoice(selectedVoiceName, p.rate);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer border ${
+                          isSelected
+                            ? 'bg-[#0033A2] text-white border-[#0033A2] shadow-xs ring-1 ring-[#0033A2]/40'
+                            : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Slider */}
+                <div className="flex items-center gap-2 sm:gap-3 pt-0.5">
+                  <span className="text-[10px] text-slate-400 font-medium">0.8x (ช้า)</span>
+                  <input
+                    type="range"
+                    min="0.8"
+                    max="1.5"
+                    step="0.05"
+                    value={speechRate}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setSpeechRate(val);
+                      try {
+                        localStorage.setItem('iptc_speech_rate', String(val));
+                      } catch {}
+                    }}
+                    onMouseUp={() => testVoice(selectedVoiceName, speechRate)}
+                    onTouchEnd={() => testVoice(selectedVoiceName, speechRate)}
+                    className="flex-1 accent-[#0033A2] cursor-pointer"
+                  />
+                  <span className="text-[10px] text-slate-400 font-medium">1.5x (เร็ว)</span>
+                </div>
+              </div>
+
+              {/* 1. Recommended Google HD Natural Thai Female Voice */}
+              <div className={`p-3.5 rounded-xl border transition-all flex items-center justify-between gap-2.5 ${
+                !selectedVoiceName || selectedVoiceName === 'GOOGLE_HD_FEMALE'
+                  ? 'bg-blue-50/90 border-[#0033A2] shadow-xs ring-2 ring-[#0033A2]/20'
+                  : 'bg-white border-slate-200 hover:border-slate-300'
+              }`}>
+                <div className="overflow-hidden flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs sm:text-sm font-bold text-[#011B4D]">เสียงผู้หญิงมาตรฐาน HD (AI Thai Female)</span>
+                    <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0">
+                      แนะนำ ⭐ (เสียงคมชัด เป็นธรรมชาติ)
+                    </span>
+                    <span className="bg-pink-100 text-pink-800 text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0">
+                      เสียงผู้หญิง 👩‍💼
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">สำเนียงไทยแท้ ชัดเจน นุ่มนวล ไพเราะ ไม่แตกพร่า {(!selectedVoiceName || selectedVoiceName === 'GOOGLE_HD_FEMALE') ? '• (กำลังใช้งาน)' : ''}</p>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => testVoice('GOOGLE_HD_FEMALE')}
+                    className="px-2.5 sm:px-3 py-1.5 bg-white hover:bg-slate-100 text-[#0033A2] border border-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                    title="ทดสอบฟังเสียงนี้"
+                  >
+                    <Play size={13} className="fill-current text-[#0033A2]" />
+                    <span>ฟัง</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVoiceName('GOOGLE_HD_FEMALE');
+                      try {
+                        localStorage.setItem('iptc_selected_voice_name', 'GOOGLE_HD_FEMALE');
+                      } catch {}
+                      showToast('เลือกใช้: เสียงผู้หญิงมาตรฐาน HD');
+                      testVoice('GOOGLE_HD_FEMALE');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      (!selectedVoiceName || selectedVoiceName === 'GOOGLE_HD_FEMALE')
+                        ? 'bg-[#0033A2] text-white shadow-xs'
+                        : 'bg-slate-200 hover:bg-[#0033A2] hover:text-white text-slate-700'
+                    }`}
+                  >
+                    {(!selectedVoiceName || selectedVoiceName === 'GOOGLE_HD_FEMALE') ? 'ใช้งานอยู่ ✓' : 'เลือก'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. List Browser SAPI / WebSpeech Thai Voices */}
+              {(() => {
+                const thaiList = (availableVoices.length > 0 ? availableVoices : synthRef.current?.getVoices() || [])
+                  .filter(v => v.lang.toLowerCase().startsWith('th') || v.lang.toLowerCase().includes('th') || v.name.includes('Thai') || v.name.includes('ภาษาไทย'));
+
+                if (thaiList.length === 0) return null;
+
+                return (
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">เสียงที่ติดตั้งในอุปกรณ์ / เบราว์เซอร์ (Browser Voices):</p>
+                    {thaiList.map((v, i) => {
+                      const isSelected = selectedVoiceName === v.name;
+                      const isNatural = v.name.toLowerCase().includes('natural') || v.name.toLowerCase().includes('online');
+                      const isKnownFemale = v.name.toLowerCase().includes('premwadee') || v.name.toLowerCase().includes('achara') || v.name.includes('Google') || v.name.includes('ภาษาไทย') || v.name.toLowerCase().includes('kanya') || v.name.toLowerCase().includes('narisa');
+
+                      return (
+                        <div 
+                          key={i}
+                          className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                            isSelected 
+                              ? 'bg-blue-50/80 border-[#0033A2] shadow-xs ring-1 ring-[#0033A2]/30' 
+                              : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="overflow-hidden flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-[#011B4D] truncate">{v.name}</span>
+                              {isNatural && (
+                                <span className="bg-emerald-100 text-emerald-800 text-[9px] font-bold px-1.5 py-0.2 rounded-sm flex-shrink-0">
+                                  Natural ⭐
+                                </span>
+                              )}
+                              {isKnownFemale && (
+                                <span className="bg-pink-100 text-pink-800 text-[9px] font-bold px-1.5 py-0.2 rounded-sm flex-shrink-0">
+                                  เสียงผู้หญิง 👩‍💼
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-500 mt-0.5">{v.lang} {isSelected ? '• (กำลังใช้งาน)' : ''}</p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => testVoice(v.name)}
+                              className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-[#0033A2] border border-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                              title="ทดสอบฟังเสียงนี้"
+                            >
+                              <Play size={12} className="fill-current text-[#0033A2]" />
+                              <span>ฟัง</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedVoiceName(v.name);
+                                try {
+                                  localStorage.setItem('iptc_selected_voice_name', v.name);
+                                } catch {}
+                                showToast(`เลือกใช้เสียง: ${v.name}`);
+                                testVoice(v.name);
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#0033A2] text-white shadow-xs'
+                                  : 'bg-slate-200 hover:bg-[#0033A2] hover:text-white text-slate-700'
+                              }`}
+                            >
+                              {isSelected ? 'ใช้งานอยู่ ✓' : 'เลือก'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedVoiceName('');
+                  try { localStorage.removeItem('iptc_selected_voice_name'); } catch {}
+                  showToast('รีเซ็ตเป็นระบบเลือกเสียงผู้หญิงอัตโนมัติ');
+                  testVoice('');
+                }}
+                className="text-xs text-slate-500 hover:text-slate-800 font-medium underline cursor-pointer"
+              >
+                รีเซ็ตเป็นอัตโนมัติ (Auto Female)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  setShowVoiceModal(false);
+                }}
+                className="px-4 py-1.5 bg-[#0033A2] hover:bg-[#002880] text-white text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs"
+              >
+                เสร็จสิ้น
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Chat Header */}
       <div className="px-3 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 flex-wrap gap-2 flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3">
@@ -746,13 +1560,68 @@ ${docContext}
           </div>
         </div>
 
-        {/* Admin Takeover Status Badge */}
-        {isAdminMode && (
-          <div className="flex items-center gap-1.5 bg-emerald-100 border border-emerald-300 text-emerald-800 px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-bold animate-pulse">
-            <ShieldCheck size={13} className="text-emerald-600 flex-shrink-0" />
-            <span>เจ้าหน้าที่เปิดโหมดดูแลแชทโดยตรง (Takeover Active)</span>
-          </div>
-        )}
+        {/* Header Right Actions: Voice controls & Admin Takeover status */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          {/* Speaking Status Bar */}
+          {isSpeaking && (
+            <button
+              type="button"
+              onClick={stopSpeaking}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-all cursor-pointer shadow-xs animate-pulse"
+              title="กดเพื่อหยุดอ่านออกเสียง"
+            >
+              <span className="flex items-center gap-0.5">
+                <span className="w-1 h-2.5 bg-rose-500 animate-bounce" style={{ animationDelay: '0ms' }}></span>
+                <span className="w-1 h-3.5 bg-rose-600 animate-bounce" style={{ animationDelay: '150ms' }}></span>
+                <span className="w-1 h-2 bg-rose-500 animate-bounce" style={{ animationDelay: '300ms' }}></span>
+              </span>
+              <span>หยุดอ่านเสียง</span>
+              <Square size={11} className="fill-current text-rose-600 ml-0.5" />
+            </button>
+          )}
+
+          {/* Female Voice Settings / Test Button */}
+          <button
+            type="button"
+            onClick={() => setShowVoiceModal(true)}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100 transition-all cursor-pointer shadow-xs"
+            title="ตั้งค่าและทดสอบเสียงผู้หญิง (Thai Female Voice)"
+          >
+            <span>👩‍💼 เสียงผู้หญิง</span>
+          </button>
+
+          {/* Auto Read Voice Toggle Button */}
+          <button
+            type="button"
+            onClick={toggleAutoSpeak}
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold border transition-all cursor-pointer shadow-xs ${
+              autoSpeak
+                ? 'bg-[#0033A2] text-white border-[#FCAF17]/50 hover:bg-[#002880]'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+            title={autoSpeak ? "คลิกเพื่อปิดระบบอ่านออกเสียงคำตอบอัตโนมัติ" : "คลิกเพื่อเปิดระบบอ่านออกเสียงคำตอบอัตโนมัติ"}
+          >
+            {autoSpeak ? (
+              <>
+                <Volume2 size={13} className="text-[#FCAF17]" />
+                <span className="hidden sm:inline">อ่านออกเสียง:</span> <span className="text-[#FCAF17] font-bold">เปิด</span>
+              </>
+            ) : (
+              <>
+                <VolumeX size={13} className="text-slate-400" />
+                <span className="hidden sm:inline">อ่านออกเสียง:</span> <span>ปิด</span>
+              </>
+            )}
+          </button>
+
+          {/* Admin Takeover Status Badge */}
+          {isAdminMode && (
+            <div className="flex items-center gap-1.5 bg-emerald-100 border border-emerald-300 text-emerald-800 px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-bold animate-pulse">
+              <ShieldCheck size={13} className="text-emerald-600 flex-shrink-0" />
+              <span>เจ้าหน้าที่ตอบ (Takeover)</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Messages Area Container */}
@@ -951,8 +1820,42 @@ ${docContext}
                     );
                   })()}
 
-                  <div className={`text-[11px] mt-2 text-right ${msg.role === 'user' ? 'text-blue-200' : 'text-gray-400'}`}>
-                    {msg.timestamp.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
+                  {/* Message Bubble Footer: Voice Speaker Button & Timestamp */}
+                  <div className={`text-[11px] mt-2.5 pt-2 border-t flex items-center justify-between gap-2 flex-wrap ${
+                    msg.role === 'user' ? 'border-blue-400/30 text-blue-200 justify-end' : 'border-slate-100 text-slate-400'
+                  }`}>
+                    {msg.role === 'model' && (
+                      <button
+                        type="button"
+                        onClick={() => speakText(msg.text, msg.id)}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          isSpeaking && speakingMsgId === msg.id
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 shadow-xs'
+                            : 'bg-blue-50/90 text-[#0033A2] border border-blue-100 hover:bg-blue-100/80 hover:border-blue-200'
+                        }`}
+                        title={isSpeaking && speakingMsgId === msg.id ? "กดเพื่อหยุดอ่านเสียง" : "กดเพื่อให้อ่านออกเสียงข้อความนี้"}
+                      >
+                        {isSpeaking && speakingMsgId === msg.id ? (
+                          <>
+                            <Square size={12} className="fill-current text-rose-600" />
+                            <span className="text-[11px] font-bold">หยุดอ่าน</span>
+                            <span className="flex items-center gap-0.5 ml-1">
+                              <span className="w-1 h-2 bg-rose-500 animate-bounce" style={{ animationDelay: '0ms' }}></span>
+                              <span className="w-1 h-3 bg-rose-600 animate-bounce" style={{ animationDelay: '150ms' }}></span>
+                              <span className="w-1 h-2 bg-rose-500 animate-bounce" style={{ animationDelay: '300ms' }}></span>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 size={13} className="text-[#0033A2]" />
+                            <span className="text-[11px]">ฟังเสียงอ่าน</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <span className="text-[11px]">
+                      {msg.timestamp.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1066,24 +1969,90 @@ ${docContext}
           </div>
         )}
 
+        {/* Listening Speech Indicator Banner */}
+        {isListening && (
+          <div className="flex items-center justify-between bg-red-50 border border-red-200 text-red-700 px-3 py-2.5 rounded-xl text-xs font-medium animate-pulse shadow-sm flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-red-600"></span>
+              </span>
+              <span>🎙️ กำลังฟังเสียงพูดภาษาไทย... พูดจบระบบจะตอบและอ่านออกเสียงให้อัตโนมัติ</span>
+            </div>
+            <div className="flex items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  if (recognitionRef.current) {
+                    try { recognitionRef.current.stop(); } catch (e) {}
+                  }
+                  if (input.trim()) {
+                    handleSend(input.trim(), true);
+                  }
+                }}
+                className="text-xs font-bold bg-[#0033A2] hover:bg-[#002880] text-white px-2.5 py-1 rounded-lg transition-colors cursor-pointer shadow-xs flex items-center gap-1"
+                title="ส่งคำถามทันที"
+              >
+                <span>ส่งคำถาม</span>
+                <Send size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleListening}
+                className="text-xs font-medium bg-white hover:bg-red-100 text-red-700 border border-red-200 px-2 py-1 rounded-lg transition-colors cursor-pointer"
+              >
+                หยุดฟัง
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="relative flex items-center">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={isAdminMode ? "พิมพ์ข้อความถึงเจ้าหน้าที่..." : "พิมพ์คำถามของคุณที่นี่ เช่น ต่อใบอนุญาตใช้เอกสารอะไรบ้าง?, ค่าธรรมเนียมต่อใบอนุญาต..."}
-            className="w-full bg-slate-50/80 border border-slate-300 rounded-xl pl-3 pr-14 sm:pr-24 py-2.5 sm:py-3.5 focus:outline-none focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2] resize-none text-xs sm:text-[15px]"
+            placeholder={
+              isListening
+                ? "กำลังแปลงเสียงพูดเป็นข้อความ..."
+                : isAdminMode
+                ? "พิมพ์ข้อความถึงเจ้าหน้าที่..."
+                : "พิมพ์คำถาม หรือกดปุ่มไมค์เพื่อพูด เช่น ต่อใบอนุญาตใช้เอกสารอะไรบ้าง?, ค่าธรรมเนียมต่อใบอนุญาต..."
+            }
+            className={`w-full bg-slate-50/80 border rounded-xl pl-3 pr-20 sm:pr-32 py-2.5 sm:py-3.5 focus:outline-none focus:ring-2 focus:ring-[#0033A2]/20 focus:border-[#0033A2] resize-none text-xs sm:text-[15px] transition-colors ${
+              isListening ? 'border-red-400 bg-red-50/20' : 'border-slate-300'
+            }`}
             rows={1}
             style={{ minHeight: '44px', maxHeight: '120px' }}
           />
-          <div className="absolute right-1.5 sm:right-2 flex items-center gap-1.5 sm:gap-2">
-            <span className="hidden sm:inline text-xs text-slate-400 font-medium mr-1">Enter</span>
+          <div className="absolute right-1.5 sm:right-2 flex items-center gap-1 sm:gap-2">
+            
+            {/* Microphone Voice Button */}
+            <button
+              type="button"
+              onClick={toggleListening}
+              title={isListening ? "กำลังรับฟังเสียงพูด (คลิกเพื่อหยุด)" : "กดเพื่อพูดด้วยไมโครโฟน (ภาษาไทย)"}
+              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-all shadow-xs cursor-pointer ${
+                isListening
+                  ? 'bg-red-600 text-white animate-pulse shadow-md shadow-red-200'
+                  : 'bg-slate-100 hover:bg-[#0033A2]/10 text-slate-700 hover:text-[#0033A2] border border-slate-200'
+              }`}
+            >
+              {isListening ? (
+                <MicOff size={17} className="animate-bounce text-white" />
+              ) : (
+                <Mic size={17} className="text-[#0033A2]" />
+              )}
+            </button>
+
+            {/* Send Button */}
             <button 
               onClick={() => handleSend()}
               disabled={!input.trim() || isLoading}
-              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md ${
+              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl text-white flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md cursor-pointer ${
                 isAdminMode ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#0033A2] hover:bg-[#002880] text-white border border-[#FCAF17]/30'
               }`}
+              title="ส่งคำถาม (Enter)"
             >
               <Send size={16} className="ml-0.5 sm:w-[18px] sm:h-[18px]" />
             </button>

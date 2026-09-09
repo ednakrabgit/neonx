@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
     });
 
     return {
+      base: './',
       define: {
         '__BUILD_TIMESTAMP__': JSON.stringify(buildTimestamp),
         // This is just generic value for the GEMINI API key.

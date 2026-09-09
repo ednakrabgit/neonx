@@ -4,7 +4,7 @@
  * Copyright 2025 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import { GoogleAuth } from 'google-auth-library';
 import rateLimit from 'express-rate-limit';
@@ -14,6 +14,23 @@ import fs from 'fs';
 import dns from 'dns';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
+import { initDatabase, logInteraction, logUnansweredQuestion, logLineMessage, db } from './db.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Explicitly load .env.local and .env
+dotenv.config({ path: path.join(__dirname, '.env.local') });
+dotenv.config({ path: path.join(__dirname, '.env') });
+dotenv.config();
+
+// Initialize SQLite Analytics Database for Metabase & Reporting
+try {
+  initDatabase();
+  console.log('[SQLite] IPTC Analytics database initialized successfully');
+} catch (e) {
+  console.error('[SQLite] Failed to initialize SQLite database:', e);
+}
 
 // Force Node.js to prioritize IPv4 DNS lookups on Windows
 try {
@@ -1359,7 +1376,17 @@ app.post('/api/line/webhook', async (req, res) => {
         console.log(`[LINE OA] User asked: "${userText}"`);
 
         // Generate AI Answer using Knowledge Base + Gemini
+        const startTime = Date.now();
         const aiAnswer = await generateAiAnswerForLine(userText);
+        const durationMs = Date.now() - startTime;
+
+        // Log interaction to SQLite database for Metabase reporting
+        logLineMessage({
+          lineUserId: event.source?.userId,
+          userMessage: userText,
+          aiReply: aiAnswer,
+          responseTimeMs: durationMs
+        });
 
         // Send reply back to LINE user
         await sendLineReply(replyToken, [{ type: 'text', text: aiAnswer }], settings.channelAccessToken);
@@ -1370,18 +1397,195 @@ app.post('/api/line/webhook', async (req, res) => {
   }
 });
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// REST API Endpoints for SQLite Sync & Analytics (Used by Frontend & Metabase)
+app.post('/api/unanswered-questions', (req, res) => {
+  try {
+    const items = Array.isArray(req.body) ? req.body : [req.body];
+    for (const item of items) {
+      if (item && item.question) {
+        logUnansweredQuestion({
+          id: item.id,
+          sessionId: item.sessionId,
+          question: item.question,
+          category: item.category
+        });
+      }
+    }
+    res.json({ success: true, count: items.length });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/chat-sessions', (req, res) => {
+  try {
+    const sessions = Array.isArray(req.body) ? req.body : [req.body];
+    for (const s of sessions) {
+      if (s && s.messages) {
+        for (const m of s.messages) {
+          logInteraction({
+            sessionId: s.id,
+            role: m.role || (m.isUser ? 'user' : 'assistant'),
+            text: m.text,
+            channel: 'web'
+          });
+        }
+      }
+    }
+    res.json({ success: true, count: sessions.length });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/stats', (req, res) => {
+  try {
+    const totalSessions = db.prepare('SELECT COUNT(*) as c FROM chat_sessions').get()?.c || 0;
+    const totalMessages = db.prepare('SELECT COUNT(*) as c FROM chat_messages').get()?.c || 0;
+    const totalUnanswered = db.prepare("SELECT COUNT(*) as c FROM unanswered_questions WHERE status = 'pending'").get()?.c || 0;
+    const totalLine = db.prepare('SELECT COUNT(*) as c FROM line_interactions').get()?.c || 0;
+    res.json({ totalSessions, totalMessages, totalUnanswered, totalLine });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Thai Female Text-To-Speech (TTS) Proxy Endpoint (Crystal-clear Natural Thai Woman Voice)
+app.all('/api/tts', async (req, res) => {
+  try {
+    const text = (req.method === 'POST' ? req.body?.text : req.query?.text) || req.body?.text || req.query?.text;
+    const speedParam = (req.method === 'POST' ? req.body?.speed : req.query?.speed) || req.body?.speed || req.query?.speed;
+    const targetSpeed = Math.min(Math.max(parseFloat(speedParam) || 1.15, 0.8), 1.6);
+
+    if (!text || typeof text !== 'string') {
+      return res.status(400).send('Missing text parameter');
+    }
+
+    const cleanText = text.replace(/[\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanText) {
+      return res.status(400).send('Empty text');
+    }
+
+    // 1. Try Google Cloud Text-to-Speech API first for ultra-natural Neural2 Thai Voice
+    try {
+      const accessToken = await getRawAccessToken();
+      if (accessToken) {
+        const cloudTtsRes = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            input: { text: cleanText },
+            voice: {
+              languageCode: 'th-TH',
+              name: 'th-TH-Neural2-C',
+              ssmlGender: 'FEMALE'
+            },
+            audioConfig: {
+              audioEncoding: 'MP3',
+              speakingRate: targetSpeed,
+              pitch: 0.0
+            }
+          })
+        });
+
+        if (cloudTtsRes.ok) {
+          const ttsData = await cloudTtsRes.json();
+          if (ttsData.audioContent) {
+            const audioBuffer = Buffer.from(ttsData.audioContent, 'base64');
+            res.setHeader('Content-Type', 'audio/mpeg');
+            res.setHeader('Content-Length', audioBuffer.length);
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            return res.end(audioBuffer);
+          }
+        }
+      }
+    } catch (cloudErr) {
+      // Fallback to Google Translate TTS
+    }
+
+    // 2. High-speed Google Translate TTS Fallback
+    // Sentence/phrase splitting (max 120 chars per chunk to avoid Google TTS clipping)
+    const chunks = [];
+    const maxLen = 120;
+    
+    // Split by Thai punctuation, spaces, or natural breaks
+    const rawSentences = cleanText.split(/(?<=[.!?。！？\n])|(?<=[ ])/);
+    
+    let cur = '';
+    for (const s of rawSentences) {
+      if (!s) continue;
+      if ((cur + s).length <= maxLen) {
+        cur += s;
+      } else {
+        if (cur.trim()) chunks.push(cur.trim());
+        if (s.length > maxLen) {
+          for (let i = 0; i < s.length; i += maxLen) {
+            const piece = s.slice(i, i + maxLen).trim();
+            if (piece) chunks.push(piece);
+          }
+          cur = '';
+        } else {
+          cur = s;
+        }
+      }
+    }
+    if (cur.trim()) chunks.push(cur.trim());
+
+    if (chunks.length === 0) {
+      chunks.push(cleanText.slice(0, maxLen));
+    }
+
+    const buffers = [];
+    for (const chunk of chunks) {
+      if (!chunk || !chunk.trim()) continue;
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=th&q=${encodeURIComponent(chunk.trim())}`;
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Referer': 'https://translate.google.com/'
+        }
+      });
+      if (response.ok) {
+        const arrayBuf = await response.arrayBuffer();
+        buffers.push(Buffer.from(arrayBuf));
+      }
+    }
+
+    if (buffers.length === 0) {
+      return res.status(500).send('Failed to generate speech audio');
+    }
+
+    const combinedBuffer = Buffer.concat(buffers);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', combinedBuffer.length);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(combinedBuffer);
+  } catch (err) {
+    console.error('[TTS Proxy Error]:', err);
+    return res.status(500).json({ error: 'TTS conversion failed', details: err.message });
+  }
+});
 
 // Serve static files from React frontend
-app.use(express.static(path.join(__dirname, '../frontend/dist')));
+const distCandidates = [
+  path.join(__dirname, '../frontend/dist'),
+  path.join(__dirname, 'frontend/dist'),
+  path.join(process.cwd(), 'frontend/dist'),
+  path.join(process.cwd(), 'resources/frontend/dist'),
+  path.join(process.cwd(), 'resources/app.asar.unpacked/frontend/dist')
+];
+const frontendDistPath = distCandidates.find(p => fs.existsSync(p)) || distCandidates[0];
+app.use(express.static(frontendDistPath));
 
 // Fallback to index.html for React SPA routing
 app.get(/.*/, (req, res) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
     return res.status(404).send('Not Found');
   }
-  const indexPath = path.join(__dirname, '../frontend/dist/index.html');
+  const indexPath = path.join(frontendDistPath, 'index.html');
   if (fs.existsSync(indexPath)) {
     res.sendFile(indexPath);
   } else {
