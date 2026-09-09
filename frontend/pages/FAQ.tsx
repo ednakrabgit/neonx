@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Plus, BookOpen, Award, Trash2, Tag, AlertTriangle, Edit, Sparkles, Loader2, PlaySquare, Film } from 'lucide-react';
+import { Search, Plus, BookOpen, Award, Trash2, Tag, AlertTriangle, Edit, Sparkles, Loader2, PlaySquare, Film, CheckCircle2 } from 'lucide-react';
 import { FAQItem } from '../types.ts';
 import { StorageService } from '../services/storageService.ts';
 
