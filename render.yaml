@@ -3,7 +3,7 @@ services:
     name: iptc-ai-assistant
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --omit=dev && npm run build
     startCommand: node backend/server.js
     envVars:
       - key: NODE_ENV
