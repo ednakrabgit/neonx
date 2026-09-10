@@ -14,11 +14,11 @@
     "dev": "concurrently \"npm run dev-frontend\" \"npm run dev-backend\"",
     "build": "npm run build --prefix frontend",
     "start": "node backend/server.js",
-    "electron:dev": "concurrently \"npm run dev-backend\" \"wait-on -t 30000 tcp:127.0.0.1:5000 && electron .\"",
-    "electron:build": "npm run build && electron-builder --win",
-    "electron:portable": "npm run build && electron-builder --win portable",
-    "electron:dir": "npm run build && electron-builder --win --dir",
-    "dist": "npm run build && electron-builder --win"
+    "electron:dev": "concurrently \"npm run dev-backend\" \"wait-on -t 30000 tcp:127.0.0.1:5000 && npx electron .\"",
+    "electron:build": "npm run build && npx electron-builder --win",
+    "electron:portable": "npm run build && npx electron-builder --win portable",
+    "electron:dir": "npm run build && npx electron-builder --win --dir",
+    "dist": "npm run build && npx electron-builder --win"
   },
   "build": {
     "appId": "co.th.viriyah.iptcai",
@@ -68,8 +68,6 @@
   },
   "devDependencies": {
     "concurrently": "latest",
-    "electron": "^44.1.1",
-    "electron-builder": "^26.15.3",
     "wait-on": "^9.1.0"
   }
 }
