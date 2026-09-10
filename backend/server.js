@@ -24,13 +24,8 @@ dotenv.config({ path: path.join(__dirname, '.env.local') });
 dotenv.config({ path: path.join(__dirname, '.env') });
 dotenv.config();
 
-// Initialize SQLite Analytics Database for Metabase & Reporting
-try {
-  initDatabase();
-  console.log('[SQLite] IPTC Analytics database initialized successfully');
-} catch (e) {
-  console.error('[SQLite] Failed to initialize SQLite database:', e);
-}
+// Initialize SQLite Analytics Database for Metabase & Reporting asynchronously
+initDatabase().catch(e => console.warn('[SQLite] Init notice:', e.message));
 
 // Force Node.js to prioritize IPv4 DNS lookups on Windows
 try {
@@ -38,6 +33,12 @@ try {
 } catch (e) {}
 
 const app = express();
+
+// Health Check Endpoints (For Render, Cloud Run, and load balancers)
+app.get(['/health', '/api/health', '/ping'], (req, res) => {
+  res.status(200).json({ status: 'healthy', uptime: process.uptime(), timestamp: new Date().toISOString() });
+});
+
 app.use(express.json({
   limit: process?.env?.API_PAYLOAD_MAX_SIZE || "7mb",
   verify: (req, res, buf) => {
@@ -51,7 +52,6 @@ const API_BACKEND_HOST = process?.env?.API_BACKEND_HOST || "0.0.0.0";
 const GOOGLE_CLOUD_LOCATION = process?.env?.GOOGLE_CLOUD_LOCATION || "us-central1";
 const GOOGLE_CLOUD_PROJECT = process?.env?.GOOGLE_CLOUD_PROJECT || "project-86010b3e-ea84-4c5a-8ec";
 const PROXY_HEADER = process?.env?.PROXY_HEADER || "g3kqHEvIm1a9wIdTmQzA_OeFJssUzS8G";
-
 
 app.set('trust proxy', 1 /* number of proxies between user and server */);
 
@@ -150,20 +150,21 @@ if (rawCredentials) {
   }
 }
 
-let explicitAuthClient = null;
-if (parsedCredentials) {
-  try {
-    explicitAuthClient = GoogleAuth.fromJSON(parsedCredentials);
-    console.log('[Node Auth] Initialized Google Auth client from JSON credentials (type:', parsedCredentials.type, ')');
-  } catch (e) {
-    console.warn('[Node Auth] GoogleAuth.fromJSON warning:', e.message);
+let auth;
+try {
+  auth = new GoogleAuth({
+    scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    ...(parsedCredentials ? { credentials: parsedCredentials } : {})
+  });
+  if (parsedCredentials) {
+    console.log('[Node Auth] Initialized Google Auth client from JSON credentials (type:', parsedCredentials.type || 'service_account', ')');
   }
+} catch (e) {
+  console.warn('[Node Auth] GoogleAuth initialization warning:', e.message);
+  auth = new GoogleAuth({
+    scopes: ['https://www.googleapis.com/auth/cloud-platform']
+  });
 }
-
-const auth = new GoogleAuth({
-  scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-  credentials: parsedCredentials
-});
 
 
 
