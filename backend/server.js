@@ -248,11 +248,6 @@ function extractJsonObjects(buffer) {
 
 async function getRawAccessToken() {
   try {
-    if (explicitAuthClient) {
-      const res = await explicitAuthClient.getAccessToken();
-      const token = typeof res === 'string' ? res : (res?.token || null);
-      if (token) return token;
-    }
     const authClient = await auth.getClient();
     const res = await authClient.getAccessToken();
     const token = typeof res === 'string' ? res : (res?.token || null);
