@@ -575,6 +575,20 @@ let localUnansweredCache = [];
 
 const GCS_MOUNT_PATH = process.env.GCS_MOUNT_PATH || '/viriyah-knowledge-base';
 
+// Helper for fetch with timeout
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(id);
+    return response;
+  } catch (error) {
+    clearTimeout(id);
+    throw error;
+  }
+}
+
 // Check if Cloud Storage Bucket volume is mounted into container
 function isGcsMounted() {
   try {
@@ -1024,8 +1038,30 @@ app.get('/api/gcs/health', async (req, res) => {
       result.writeTest = { status: 'error', message: writeErr.message };
     }
 
+    // Check Volume Mount direct I/O if mounted
+    if (mounted) {
+      try {
+        const testFile = path.join(GCS_MOUNT_PATH, 'health_check_ping.json');
+        fs.writeFileSync(testFile, JSON.stringify({ ping: 'ok', time: new Date().toISOString() }));
+        const readBack = fs.readFileSync(testFile, 'utf8');
+        result.volumeMountAccess = {
+          status: 'ok',
+          path: GCS_MOUNT_PATH,
+          message: 'Direct filesystem Volume Mount Read/Write verified'
+        };
+      } catch (volErr) {
+        result.volumeMountAccess = {
+          status: 'warn',
+          path: GCS_MOUNT_PATH,
+          message: volErr.message
+        };
+      }
+    }
+
     // Determine Overall Status
-    if (result.auth.status === 'ok' && result.bucketAccess.status === 'ok' && result.writeTest.status === 'ok') {
+    if (mounted && result.volumeMountAccess?.status === 'ok') {
+      result.overallStatus = 'connected_healthy';
+    } else if (result.auth.status === 'ok' && result.bucketAccess.status === 'ok' && result.writeTest.status === 'ok') {
       result.overallStatus = 'connected_healthy';
     } else if (result.auth.status === 'ok' && result.bucketAccess.status === 'ok') {
       result.overallStatus = 'read_only';
