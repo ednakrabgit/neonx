@@ -1,7 +1,7 @@
 import { DocItem, FAQItem, ChatSession, UnansweredQuestion, WeeklyActionItem } from '../types.ts';
 
 
-const GCS_BUCKET_NAME = 'viriyah-knowledge-base';
+const GCS_BUCKET_NAME = 'viriyah-knowledge-base-86010b3e';
 
 export const DEFAULT_DOCUMENTS: DocItem[] = [
   {

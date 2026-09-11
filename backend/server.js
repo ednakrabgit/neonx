@@ -448,7 +448,7 @@ app.post('/api-proxy', async (req, res) => {
   }
 });
 
-const GCS_BUCKET = process.env.GCS_BUCKET_NAME || 'viriyah-knowledge-base';
+const GCS_BUCKET = process.env.GCS_BUCKET_NAME || 'viriyah-knowledge-base-86010b3e';
 
 // ============================================================
 // SHAREPOINT PROXY - Uses FedAuth+rtFa session cookies
