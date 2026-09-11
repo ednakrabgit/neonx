@@ -312,9 +312,9 @@ export default function ChatAssistant({ faqs, documents, isAdmin, setFaqs, onNav
   const [speechRate, setSpeechRate] = useState<number>(() => {
     try {
       const stored = localStorage.getItem('iptc_speech_rate');
-      return stored ? parseFloat(stored) : 1.18;
+      return stored ? parseFloat(stored) : 1.4;
     } catch {
-      return 1.18;
+      return 1.4;
     }
   });
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => {
@@ -1328,7 +1328,7 @@ ${docContext}
                     </span>
                   </div>
                   <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md">
-                    {speechRate >= 1.3 ? 'เร็วพิเศษ' : speechRate >= 1.17 ? 'เร็วเป็นธรรมชาติ ⭐ (แนะนำ)' : speechRate >= 1.1 ? 'กระชับพอดี' : 'ความเร็วปกติ'}
+                    {speechRate >= 1.45 ? 'เร็วพิเศษ' : speechRate >= 1.35 ? 'เร็วชัดเจน ⭐ (ค่าเริ่มต้น 1.4x)' : speechRate >= 1.15 ? 'กระชับพอดี' : 'ความเร็วปกติ'}
                   </span>
                 </div>
 
@@ -1336,10 +1336,10 @@ ${docContext}
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {[
                     { label: '1.0x ปกติ', rate: 1.0 },
-                    { label: '1.15x กำลังพอดี', rate: 1.15 },
-                    { label: '1.18x เร็วเป็นธรรมชาติ ⭐', rate: 1.18 },
-                    { label: '1.28x กระชับคล่องแคล่ว', rate: 1.28 },
-                    { label: '1.38x เร็วพิเศษ', rate: 1.38 },
+                    { label: '1.20x กำลังพอดี', rate: 1.20 },
+                    { label: '1.30x คล่องแคล่ว', rate: 1.30 },
+                    { label: '1.40x ค่าเริ่มต้น ⭐', rate: 1.40 },
+                    { label: '1.50x เร็วพิเศษ', rate: 1.50 },
                   ].map((p) => {
                     const isSelected = Math.abs(speechRate - p.rate) < 0.02;
                     return (
@@ -1372,7 +1372,7 @@ ${docContext}
                   <input
                     type="range"
                     min="0.8"
-                    max="1.5"
+                    max="1.6"
                     step="0.05"
                     value={speechRate}
                     onChange={(e) => {
@@ -1386,7 +1386,7 @@ ${docContext}
                     onTouchEnd={() => testVoice(selectedVoiceName, speechRate)}
                     className="flex-1 accent-[#0033A2] cursor-pointer"
                   />
-                  <span className="text-[10px] text-slate-400 font-medium">1.5x (เร็ว)</span>
+                  <span className="text-[10px] text-slate-400 font-medium">1.6x (เร็ว)</span>
                 </div>
               </div>
 
