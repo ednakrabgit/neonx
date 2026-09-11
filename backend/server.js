@@ -570,48 +570,105 @@ app.get('/api/google-news', async (req, res) => {
 
 let localDocumentsCache = [];
 let localFaqsCache = [];
+let localChatSessionsCache = [];
+let localUnansweredCache = [];
 
-// Helper with timeout for GCS fetches
-async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeoutMs);
+const GCS_MOUNT_PATH = process.env.GCS_MOUNT_PATH || '/viriyah-knowledge-base';
+
+// Check if Cloud Storage Bucket volume is mounted into container
+function isGcsMounted() {
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
-    clearTimeout(id);
-    return response;
-  } catch (err) {
-    clearTimeout(id);
-    throw err;
+    return fs.existsSync(GCS_MOUNT_PATH) && fs.statSync(GCS_MOUNT_PATH).isDirectory();
+  } catch (e) {
+    return false;
   }
+}
+
+// Universal GCS Read File (Priority 1: Volume Mount, Priority 2: GCS REST API)
+async function readGcsFile(filename) {
+  try {
+    // 1. Try reading directly from volume mount
+    if (isGcsMounted()) {
+      const filePath = path.join(GCS_MOUNT_PATH, filename);
+      if (fs.existsSync(filePath)) {
+        return await fs.promises.readFile(filePath);
+      }
+    }
+
+    // 2. Fallback to GCS REST API
+    const accessToken = await getRawAccessToken();
+    if (!accessToken) return null;
+
+    const response = await fetchWithTimeout(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent(filename)}?alt=media`, {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    }, 8000);
+
+    if (response.ok) {
+      const buf = await response.arrayBuffer();
+      return Buffer.from(buf);
+    }
+    return null;
+  } catch (e) {
+    console.warn(`[Storage] Error reading ${filename}:`, e.message);
+    return null;
+  }
+}
+
+// Universal GCS Write File (Writes to BOTH Volume Mount AND GCS REST API for maximum reliability)
+async function writeGcsFile(filename, dataBufferOrString, contentType = 'application/json') {
+  // 1. Save to Volume Mount if available
+  try {
+    if (isGcsMounted()) {
+      const filePath = path.join(GCS_MOUNT_PATH, filename);
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      await fs.promises.writeFile(filePath, dataBufferOrString);
+      console.log(`[Storage] Saved ${filename} to Volume Mount: ${filePath}`);
+    }
+  } catch (e) {
+    console.warn(`[Storage] Volume Mount write notice:`, e.message);
+  }
+
+  // 2. Sync to GCS REST API
+  try {
+    const accessToken = await getRawAccessToken();
+    if (accessToken) {
+      const buffer = Buffer.isBuffer(dataBufferOrString)
+        ? dataBufferOrString
+        : Buffer.from(typeof dataBufferOrString === 'string' ? dataBufferOrString : JSON.stringify(dataBufferOrString), 'utf8');
+
+      await fetchWithTimeout(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent(filename)}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': contentType
+        },
+        body: buffer
+      }, 15000);
+      console.log(`[Storage] Synced ${filename} to GCS REST API: gs://${GCS_BUCKET}/${filename}`);
+    }
+  } catch (e) {
+    console.warn(`[Storage] GCS REST API sync warning for ${filename}:`, e.message);
+  }
+  return true;
 }
 
 // GCS API - Get documents.json
 app.get('/api/documents', async (req, res) => {
   try {
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json(localDocumentsCache);
+    const fileBuf = await readGcsFile('documents.json');
+    if (fileBuf) {
+      const data = JSON.parse(fileBuf.toString('utf8'));
+      if (Array.isArray(data)) {
+        localDocumentsCache = data;
+        return res.json(data);
+      }
     }
-
-    const response = await fetchWithTimeout(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('documents.json')}?alt=media`, {
-      headers: { 'Authorization': `Bearer ${accessToken}` }
-    }, 6000);
-
-    if (response.status === 404) {
-      return res.json(localDocumentsCache);
-    }
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch documents.json: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    if (Array.isArray(data)) {
-      localDocumentsCache = data;
-    }
-    res.json(data);
+    res.json(localDocumentsCache);
   } catch (error) {
-    console.warn('[GCS API] Error getting documents.json, returning cached documents:', error.message);
+    console.warn('[Storage API] Error getting documents.json:', error.message);
     res.json(localDocumentsCache);
   }
 });
@@ -623,28 +680,10 @@ app.post('/api/documents', async (req, res) => {
     if (Array.isArray(documents)) {
       localDocumentsCache = documents;
     }
-
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json({ success: true, localOnly: true });
-    }
-
-    const response = await fetchWithTimeout(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('documents.json')}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(documents)
-    }, 8000);
-
-    if (!response.ok) {
-      console.warn(`[GCS API] Upload documents.json non-ok status: ${response.statusText}`);
-    }
-
-    res.json({ success: true });
+    await writeGcsFile('documents.json', JSON.stringify(documents, null, 2), 'application/json');
+    res.json({ success: true, mounted: isGcsMounted() });
   } catch (error) {
-    console.warn('[GCS API] Exception saving documents.json, cached locally in memory:', error.message);
+    console.warn('[Storage API] Exception saving documents.json:', error.message);
     res.json({ success: true, localOnly: true });
   }
 });
@@ -652,30 +691,17 @@ app.post('/api/documents', async (req, res) => {
 // GCS API - Get faqs.json
 app.get('/api/faqs', async (req, res) => {
   try {
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json(localFaqsCache);
+    const fileBuf = await readGcsFile('faqs.json');
+    if (fileBuf) {
+      const data = JSON.parse(fileBuf.toString('utf8'));
+      if (Array.isArray(data)) {
+        localFaqsCache = data;
+        return res.json(data);
+      }
     }
-
-    const response = await fetchWithTimeout(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('faqs.json')}?alt=media`, {
-      headers: { 'Authorization': `Bearer ${accessToken}` }
-    }, 6000);
-
-    if (response.status === 404) {
-      return res.json(localFaqsCache);
-    }
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch faqs.json: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    if (Array.isArray(data)) {
-      localFaqsCache = data;
-    }
-    res.json(data);
+    res.json(localFaqsCache);
   } catch (error) {
-    console.warn('[GCS API] Error getting faqs.json, returning cached faqs:', error.message);
+    console.warn('[Storage API] Error getting faqs.json:', error.message);
     res.json(localFaqsCache);
   }
 });
@@ -687,61 +713,28 @@ app.post('/api/faqs', async (req, res) => {
     if (Array.isArray(faqs)) {
       localFaqsCache = faqs;
     }
-
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json({ success: true, localOnly: true });
-    }
-
-    const response = await fetchWithTimeout(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('faqs.json')}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(faqs)
-    }, 8000);
-
-    if (!response.ok) {
-      console.warn(`[GCS API] Upload faqs.json non-ok status: ${response.statusText}`);
-    }
-
-    res.json({ success: true });
+    await writeGcsFile('faqs.json', JSON.stringify(faqs, null, 2), 'application/json');
+    res.json({ success: true, mounted: isGcsMounted() });
   } catch (error) {
-    console.warn('[GCS API] Exception saving faqs.json, cached locally in memory:', error.message);
+    console.warn('[Storage API] Exception saving faqs.json:', error.message);
     res.json({ success: true, localOnly: true });
   }
 });
 
-
-
-let localChatSessionsCache = [];
-
 // GCS API - Get chat_sessions.json
 app.get('/api/chat-sessions', async (req, res) => {
   try {
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json(localChatSessionsCache);
+    const fileBuf = await readGcsFile('chat_sessions.json');
+    if (fileBuf) {
+      const data = JSON.parse(fileBuf.toString('utf8'));
+      if (Array.isArray(data)) {
+        localChatSessionsCache = data;
+        return res.json(data);
+      }
     }
-
-    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('chat_sessions.json')}?alt=media`, {
-      headers: { 'Authorization': `Bearer ${accessToken}` }
-    });
-
-    if (response.status === 404) {
-      return res.json(localChatSessionsCache);
-    }
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch chat_sessions.json: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    localChatSessionsCache = data;
-    res.json(data);
+    res.json(localChatSessionsCache);
   } catch (error) {
-    console.warn('[GCS API] Error getting chat_sessions.json, returning cached sessions:', error.message);
+    console.warn('[Storage API] Error getting chat_sessions.json:', error.message);
     res.json(localChatSessionsCache);
   }
 });
@@ -750,60 +743,31 @@ app.get('/api/chat-sessions', async (req, res) => {
 app.post('/api/chat-sessions', async (req, res) => {
   try {
     const sessions = req.body;
-    localChatSessionsCache = sessions;
-
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json({ success: true, localOnly: true });
+    if (Array.isArray(sessions)) {
+      localChatSessionsCache = sessions;
     }
-
-    const response = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('chat_sessions.json')}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(sessions)
-    });
-
-    if (!response.ok) {
-      console.warn(`[GCS API] GCS upload failed, using memory cache: ${response.statusText}`);
-    }
-
-    res.json({ success: true });
+    await writeGcsFile('chat_sessions.json', JSON.stringify(sessions, null, 2), 'application/json');
+    res.json({ success: true, mounted: isGcsMounted() });
   } catch (error) {
-    console.warn('[GCS API] Exception saving chat_sessions.json, using memory cache:', error.message);
+    console.warn('[Storage API] Exception saving chat_sessions.json:', error.message);
     res.json({ success: true, localOnly: true });
   }
 });
 
-let localUnansweredCache = [];
-
 // GCS API - Get unanswered_questions.json
 app.get('/api/unanswered-questions', async (req, res) => {
   try {
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json(localUnansweredCache);
+    const fileBuf = await readGcsFile('unanswered_questions.json');
+    if (fileBuf) {
+      const data = JSON.parse(fileBuf.toString('utf8'));
+      if (Array.isArray(data)) {
+        localUnansweredCache = data;
+        return res.json(data);
+      }
     }
-
-    const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('unanswered_questions.json')}?alt=media`, {
-      headers: { 'Authorization': `Bearer ${accessToken}` }
-    });
-
-    if (response.status === 404) {
-      return res.json(localUnansweredCache);
-    }
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch unanswered_questions.json: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    localUnansweredCache = data;
-    res.json(data);
+    res.json(localUnansweredCache);
   } catch (error) {
-    console.warn('[GCS API] Error getting unanswered_questions.json, returning cached data:', error.message);
+    console.warn('[Storage API] Error getting unanswered_questions.json:', error.message);
     res.json(localUnansweredCache);
   }
 });
@@ -812,38 +776,52 @@ app.get('/api/unanswered-questions', async (req, res) => {
 app.post('/api/unanswered-questions', async (req, res) => {
   try {
     const questions = req.body;
-    localUnansweredCache = questions;
-
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      return res.json({ success: true, localOnly: true });
+    if (Array.isArray(questions)) {
+      localUnansweredCache = questions;
     }
-
-
-    const response = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('unanswered_questions.json')}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(questions)
-    });
-
-    if (!response.ok) {
-      console.warn(`[GCS API] GCS upload unanswered_questions.json failed: ${response.statusText}`);
-    }
-
-    res.json({ success: true });
+    await writeGcsFile('unanswered_questions.json', JSON.stringify(questions, null, 2), 'application/json');
+    res.json({ success: true, mounted: isGcsMounted() });
   } catch (error) {
-    console.warn('[GCS API] Exception saving unanswered_questions.json:', error.message);
+    console.warn('[Storage API] Exception saving unanswered_questions.json:', error.message);
     res.json({ success: true, localOnly: true });
   }
 });
 
-
-// GCS Explorer - List all objects
+// GCS Explorer - List all objects from Volume Mount or REST API
 app.get('/api/gcs/objects', async (req, res) => {
   try {
+    // Priority 1: Volume Mount filesystem walk
+    if (isGcsMounted()) {
+      const items = [];
+      function walkDir(currentDir, relativePrefix = '') {
+        const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+        for (const entry of entries) {
+          const relName = relativePrefix ? `${relativePrefix}/${entry.name}` : entry.name;
+          const fullPath = path.join(currentDir, entry.name);
+          if (entry.isDirectory()) {
+            walkDir(fullPath, relName);
+          } else {
+            const stats = fs.statSync(fullPath);
+            items.push({
+              name: relName,
+              size: String(stats.size),
+              updated: stats.mtime.toISOString(),
+              contentType: getMimeFromName(entry.name)
+            });
+          }
+        }
+      }
+      try {
+        walkDir(GCS_MOUNT_PATH);
+        if (items.length > 0) {
+          return res.json(items);
+        }
+      } catch (err) {
+        console.warn('[Storage] Volume walk notice:', err.message);
+      }
+    }
+
+    // Priority 2: GCS REST API
     const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.json([]);
@@ -851,7 +829,7 @@ app.get('/api/gcs/objects', async (req, res) => {
 
     const response = await fetchWithTimeout(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o`, {
       headers: { 'Authorization': `Bearer ${accessToken}` }
-    }, 6000);
+    }, 8000);
 
     if (!response.ok) {
       return res.json([]);
@@ -860,15 +838,29 @@ app.get('/api/gcs/objects', async (req, res) => {
     const data = await response.json();
     res.json(data.items || []);
   } catch (error) {
-    console.warn('[GCS API] Error listing objects:', error.message);
+    console.warn('[Storage API] Error listing objects:', error.message);
     res.json([]);
   }
 });
 
-// GCS Explorer - Get single object content (for importing / downloading original file)
-app.get('/api/gcs/objects/:name', async (req, res) => {
+// GCS Explorer - Get single object content (for streaming / downloading / viewing)
+app.get('/api/gcs/objects/:name(*)', async (req, res) => {
   try {
     const name = req.params.name;
+    const fileName = name.split('/').pop() || name;
+
+    // 1. Check Volume Mount first
+    if (isGcsMounted()) {
+      const filePath = path.join(GCS_MOUNT_PATH, name);
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const contentType = getMimeFromName(fileName);
+        res.set('Content-Type', contentType);
+        res.set('Content-Disposition', `inline; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+        return fs.createReadStream(filePath).pipe(res);
+      }
+    }
+
+    // 2. Fallback to GCS REST API
     const accessToken = await getRawAccessToken();
     if (!accessToken) {
       return res.status(404).send('File not found or storage unauthenticated');
@@ -876,79 +868,57 @@ app.get('/api/gcs/objects/:name', async (req, res) => {
 
     const response = await fetchWithTimeout(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent(name)}?alt=media`, {
       headers: { 'Authorization': `Bearer ${accessToken}` }
-    }, 10000);
+    }, 12000);
 
     if (!response.ok) {
       return res.status(404).send('File not found in GCS');
     }
 
-    const contentType = response.headers.get('content-type') || 'application/octet-stream';
+    const contentType = response.headers.get('content-type') || getMimeFromName(fileName);
     const buffer = await response.arrayBuffer();
-    const fileName = name.split('/').pop() || name;
 
     res.set('Content-Type', contentType);
-    res.set('Content-Disposition', `attachment; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.set('Content-Disposition', `inline; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     res.send(Buffer.from(buffer));
   } catch (error) {
-    console.warn('[GCS API] Error getting GCS object:', error.message);
+    console.warn('[Storage API] Error getting GCS object:', error.message);
     res.status(500).send('Error retrieving file');
   }
 });
 
-// GCS Upload - Upload raw binary / base64 file to GCS
+// GCS Upload - Upload raw binary / base64 file to GCS & Volume Mount
 app.post('/api/gcs/upload', async (req, res) => {
   try {
     const { fileName, fileData, contentType } = req.body;
     if (!fileName || !fileData) {
       return res.status(400).json({ error: 'fileName and fileData are required' });
     }
-    const accessToken = await getRawAccessToken();
-    if (!accessToken) {
-      // Return local download url fallback
-      return res.json({
-        success: true,
-        fileName: fileName,
-        downloadUrl: `/api/gcs/objects/${encodeURIComponent(fileName)}?download=1`,
-        localOnly: true
-      });
-    }
 
     const buffer = Buffer.from(fileData, 'base64');
-    const uploadRes = await fetchWithTimeout(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent(fileName)}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': contentType || 'application/octet-stream'
-      },
-      body: buffer
-    }, 12000);
+    const mimeType = contentType || getMimeFromName(fileName);
 
-    if (!uploadRes.ok) {
-      console.warn(`[GCS API] GCS raw upload status: ${uploadRes.statusText}`);
-    }
+    await writeGcsFile(fileName, buffer, mimeType);
 
     res.json({
       success: true,
       fileName: fileName,
-      downloadUrl: `/api/gcs/objects/${encodeURIComponent(fileName)}?download=1`
+      downloadUrl: `/api/gcs/objects/${encodeURIComponent(fileName)}?download=1`,
+      mounted: isGcsMounted()
     });
   } catch (e) {
-    console.warn('[GCS API] Error uploading file, returning local fallback:', e.message);
-    res.json({
-      success: true,
-      fileName: req.body.fileName || 'file',
-      downloadUrl: `/api/gcs/objects/${encodeURIComponent(req.body.fileName || 'file')}?download=1`,
-      localOnly: true
-    });
+    console.warn('[Storage API] Error uploading file:', e.message);
+    res.status(500).json({ error: e.message });
   }
 });
 
 // GCS Diagnostic Health Check
 app.get('/api/gcs/health', async (req, res) => {
-
+  const mounted = isGcsMounted();
   const result = {
     timestamp: new Date().toISOString(),
     bucket: GCS_BUCKET,
+    mountPath: GCS_MOUNT_PATH,
+    isVolumeMounted: mounted,
     project: GOOGLE_CLOUD_PROJECT,
     location: GOOGLE_CLOUD_LOCATION,
     auth: { status: 'unknown' },
@@ -1062,18 +1032,13 @@ let lineSettingsCache = {
 // Helper to get active LINE settings
 async function getLineSettings() {
   try {
-    const accessToken = await getAccessToken();
-    if (accessToken) {
-      const response = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('line_settings.json')}?alt=media`, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      if (response.ok) {
-        const gcsSettings = await response.json();
-        lineSettingsCache = { ...lineSettingsCache, ...gcsSettings };
-      }
+    const buf = await readGcsFile('line_settings.json');
+    if (buf) {
+      const gcsSettings = JSON.parse(buf.toString('utf8'));
+      lineSettingsCache = { ...lineSettingsCache, ...gcsSettings };
     }
   } catch (err) {
-    console.warn('[LINE OA] Could not load line_settings.json from GCS, using cache/env:', err.message);
+    console.warn('[LINE OA] Could not load line_settings.json from storage, using cache/env:', err.message);
   }
   // Ensure fallback to env if missing
   if (!lineSettingsCache.channelSecret && process.env.LINE_CHANNEL_SECRET) {
@@ -1112,23 +1077,19 @@ async function generateAiAnswerForLine(userQuestion) {
       return 'ขออภัยค่ะ ระบบไม่สามารถเชื่อมต่อกับระบบ AI ได้ในขณะนี้ กรุณาลองใหม่อีกครั้งนะคะ';
     }
 
-    // Load FAQs & Docs from GCS
+    // Load FAQs & Docs from GCS / Mount Volume
     let faqs = [];
     let docs = [];
     try {
-      const faqRes = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('faqs.json')}?alt=media`, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      if (faqRes.ok) faqs = await faqRes.json();
+      const faqBuf = await readGcsFile('faqs.json');
+      if (faqBuf) faqs = JSON.parse(faqBuf.toString('utf8'));
     } catch (e) {
       console.warn('[LINE AI] Error loading faqs:', e.message);
     }
 
     try {
-      const docRes = await fetch(`https://storage.googleapis.com/storage/v1/b/${GCS_BUCKET}/o/${encodeURIComponent('documents.json')}?alt=media`, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      if (docRes.ok) docs = await docRes.json();
+      const docBuf = await readGcsFile('documents.json');
+      if (docBuf) docs = JSON.parse(docBuf.toString('utf8'));
     } catch (e) {
       console.warn('[LINE AI] Error loading documents:', e.message);
     }
@@ -1289,18 +1250,8 @@ app.post('/api/line/settings', async (req, res) => {
 
     lineSettingsCache = updated;
 
-    // Save to GCS
-    const accessToken = await getAccessToken(res);
-    if (accessToken) {
-      await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${GCS_BUCKET}/o?uploadType=media&name=${encodeURIComponent('line_settings.json')}`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(updated)
-      });
-    }
+    // Save to Volume Mount & GCS
+    await writeGcsFile('line_settings.json', JSON.stringify(updated, null, 2), 'application/json');
 
     res.json({ success: true, message: 'LINE settings updated successfully' });
   } catch (e) {
