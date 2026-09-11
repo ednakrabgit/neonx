@@ -742,12 +742,26 @@ app.get('/api/chat-sessions', async (req, res) => {
 // GCS API - Save chat_sessions.json
 app.post('/api/chat-sessions', async (req, res) => {
   try {
-    const sessions = req.body;
-    if (Array.isArray(sessions)) {
+    const sessions = Array.isArray(req.body) ? req.body : (req.body ? [req.body] : []);
+    if (sessions.length > 0) {
       localChatSessionsCache = sessions;
+      for (const s of sessions) {
+        if (s && s.messages) {
+          for (const m of s.messages) {
+            try {
+              logInteraction({
+                sessionId: s.id,
+                role: m.role || (m.isUser ? 'user' : 'assistant'),
+                text: m.text,
+                channel: 'web'
+              });
+            } catch (err) {}
+          }
+        }
+      }
     }
     await writeGcsFile('chat_sessions.json', JSON.stringify(sessions, null, 2), 'application/json');
-    res.json({ success: true, mounted: isGcsMounted() });
+    res.json({ success: true, mounted: isGcsMounted(), count: sessions.length });
   } catch (error) {
     console.warn('[Storage API] Exception saving chat_sessions.json:', error.message);
     res.json({ success: true, localOnly: true });
@@ -775,12 +789,24 @@ app.get('/api/unanswered-questions', async (req, res) => {
 // GCS API - Save unanswered_questions.json
 app.post('/api/unanswered-questions', async (req, res) => {
   try {
-    const questions = req.body;
-    if (Array.isArray(questions)) {
+    const questions = Array.isArray(req.body) ? req.body : (req.body ? [req.body] : []);
+    if (questions.length > 0) {
       localUnansweredCache = questions;
+      for (const item of questions) {
+        if (item && item.question) {
+          try {
+            logUnansweredQuestion({
+              id: item.id,
+              sessionId: item.sessionId,
+              question: item.question,
+              category: item.category
+            });
+          } catch (err) {}
+        }
+      }
     }
     await writeGcsFile('unanswered_questions.json', JSON.stringify(questions, null, 2), 'application/json');
-    res.json({ success: true, mounted: isGcsMounted() });
+    res.json({ success: true, mounted: isGcsMounted(), count: questions.length });
   } catch (error) {
     console.warn('[Storage API] Exception saving unanswered_questions.json:', error.message);
     res.json({ success: true, localOnly: true });
@@ -844,9 +870,9 @@ app.get('/api/gcs/objects', async (req, res) => {
 });
 
 // GCS Explorer - Get single object content (for streaming / downloading / viewing)
-app.get('/api/gcs/objects/:name(*)', async (req, res) => {
+app.get(/^\/api\/gcs\/objects\/(.+)$/, async (req, res) => {
   try {
-    const name = req.params.name;
+    const name = req.params[0] || req.params.name;
     const fileName = name.split('/').pop() || name;
 
     // 1. Check Volume Mount first
@@ -1344,46 +1370,6 @@ app.post('/api/line/webhook', async (req, res) => {
   }
 });
 
-// REST API Endpoints for SQLite Sync & Analytics (Used by Frontend & Metabase)
-app.post('/api/unanswered-questions', (req, res) => {
-  try {
-    const items = Array.isArray(req.body) ? req.body : [req.body];
-    for (const item of items) {
-      if (item && item.question) {
-        logUnansweredQuestion({
-          id: item.id,
-          sessionId: item.sessionId,
-          question: item.question,
-          category: item.category
-        });
-      }
-    }
-    res.json({ success: true, count: items.length });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/chat-sessions', (req, res) => {
-  try {
-    const sessions = Array.isArray(req.body) ? req.body : [req.body];
-    for (const s of sessions) {
-      if (s && s.messages) {
-        for (const m of s.messages) {
-          logInteraction({
-            sessionId: s.id,
-            role: m.role || (m.isUser ? 'user' : 'assistant'),
-            text: m.text,
-            channel: 'web'
-          });
-        }
-      }
-    }
-    res.json({ success: true, count: sessions.length });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
 
 app.get('/api/stats', (req, res) => {
   try {
