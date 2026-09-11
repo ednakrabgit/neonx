@@ -5,9 +5,6 @@ FROM node:20-slim AS builder
 
 WORKDIR /app
 
-# Prevent Electron from downloading 200MB+ binaries during web build
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
-
 # Copy package manifests for efficient Docker layer caching
 COPY package*.json ./
 COPY frontend/package*.json ./frontend/
@@ -30,7 +27,6 @@ FROM node:20-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 
 # Copy package manifests
 COPY package*.json ./
